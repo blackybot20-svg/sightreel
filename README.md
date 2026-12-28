@@ -81,6 +81,25 @@ winget install ffmpeg      # Windows
 The skill tells Claude where to look first, when to zoom in and how far to trust each measurement. Any other agent that
 can run a command and open a picture can follow the same guide: [`skills/sightreel/SKILL.md`](skills/sightreel/SKILL.md).
 
+## Reading a pen without seeing what it writes
+
+<p align="center">
+  <img src="docs/images/pen.gif" width="440" alt="Only the top of a pen shows. Two spots on it give away where the tip is, and a yellow line redraws the word weekly. Then the page is uncovered, and it says weekly.">
+</p>
+
+A pen is stiff, so two spots on its visible half tell where the tip must be. `pen` follows both in every frame, takes the
+camera's own movement out and redraws the tip's path. Claude then reads that drawing.
+
+Both sides got the same clip with the tip and the paper cropped out, the same question and three fresh Claude sessions:
+
+| | first guesses | right |
+|---|---|---|
+| **Claude with `sightreel pen`** | weekly, weekly, weekly | **3 of 3** |
+| Claude with all 115 frames and no other tool | control, dream, control | 0 of 3 |
+
+**This is one clip, and the command was worked out on it**, so it shows that the idea works, not how often. It needs a good
+length of the pen in view. [How to use it and where it fails](docs/pen.md).
+
 ## How it works
 
 A model that sees one picture at a time can still read time, if time is drawn as space.
@@ -124,6 +143,7 @@ Three rules hold everywhere:
 | **Follow** | `timeline` | the picture above |
 | | `motion` | what moves where and how fast, with the camera's own movement taken out |
 | | `track` | the path, speed, stops and jumps of one thing |
+| | `pen` | what a hidden pen tip wrote, from two spots on the pen |
 | | `turns`, `count` | how often a wheel turns and which way, how often a lamp blinks |
 | **Listen** | `audio` | loudness, spectrogram, hits by type, silences, voice pitch, tempo |
 | | `sync` | how many milliseconds the sound is early or late |
@@ -166,13 +186,16 @@ misses were faults in the sound. No other tool or model was scored.
   and strengths.
 - **Small and faint things slip through.** Anything under about 1/40 of the picture needs a crop.
 - **`track` can slide onto a look-alike.** It prints how well it matches, so look at that number.
+- **`pen` is proven on one clip.** On six hard clips, with pens behind bottles and in reflections, a rebuilt version of it
+  did not help.
 - **Big pictures suit recent models.** Claude 4.7 and later take pictures of this size whole. For older ones add
   `--budget 1200` to `overview` and `read`, and `--width 1200` to `timeline`.
 
 ## Contributing
 
 Bug reports with a short clip help the most. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to set up, where things are and how to
-add a detector. The demo clip and every picture on this page come from [`examples/`](examples).
+add a detector. The demo clip and the pictures on this page come from [`examples/`](examples), except the pen animation, whose
+footage is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 

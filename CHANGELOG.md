@@ -3,6 +3,11 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [0.2.0] - 2026-12-28
+
+- `pen`: redraws what a hidden pen tip wrote, from two spots on the part of the pen that shows. Tested on one real clip so
+  far.
+
 ## [0.1.0] - 2026-12-28
 
 First public version.

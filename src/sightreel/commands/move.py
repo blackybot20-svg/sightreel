@@ -1,14 +1,17 @@
-"""motion, timeline, track, count, turns: how things move."""
+"""motion, timeline, track, pen, count, turns: how things move."""
 
 import math
+import os
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 from ..changes import components
 from ..motion import camera, describe, flow, gray, ncc
-from ..sheets import save, sheet
-from ..util import clock, compass, die, font, turbo
+from ..pen import curve as rounded
+from ..pen import follow, level, smooth, steady, turned
+from ..sheets import MAXPX, save, sheet
+from ..util import clock, compass, die, font, parse_time, turbo
 from ..video import parse_crop
 from .common import curve, report_image, scan_size, sound, time_range
 
@@ -410,6 +413,151 @@ def cmd_track(v, a):
     full.paste(A, (0, 0))
     full.paste(C, (A.width + 4, 0))
     report_image(*save(full, d, f"track_{s:.2f}-{e:.2f}_{bx[0]}-{bx[1]}.png"))
+
+
+def pen_line(path, t, label, W, s):
+    """one redrawn path, s times as large: blue early, red late, pale where the pen was fast"""
+    lo, hi = path.min(0), path.max(0)
+    q = (path - lo) * s + [40, 56]
+    h = int((hi[1] - lo[1]) * s) + 86
+    z = 3  # drawn large, then shrunk, for a smooth line
+    im = Image.new("RGB", (W * z, h * z), "white")
+    d = ImageDraw.Draw(im)
+    v = np.hypot(*np.gradient(q, axis=0).T)
+    pts = rounded(q) * z
+    fast = np.interp(np.arange(len(pts)) / 6, np.arange(len(q)), v / (np.percentile(v, 96) + 1e-6))
+    for i in range(len(pts) - 1):
+        f, k = 0.65 * min(1.0, fast[i]) ** 1.5, i / len(pts)
+        ink = np.array([255 * k, 40, 255 * (1 - k)]) * (1 - f) + 232 * f
+        r = (5 if f < 0.3 else 3) * z / 2
+        col = tuple(int(c) for c in ink)
+        d.line((*pts[i], *pts[i + 1]), fill=col, width=int(2 * r))
+        d.ellipse((*(pts[i + 1] - r), *(pts[i + 1] + r)), fill=col)
+    im = im.resize((W, h), Image.LANCZOS)
+    d = ImageDraw.Draw(im)
+    gap = max(1, int(round(0.25 / max(1e-6, (t[-1] - t[0]) / max(1, len(t) - 1)))))
+    for i in range(0, len(q), gap):
+        d.text((q[i, 0] + 6, q[i, 1] - 14), f"{t[i]:.2f}", font=font(11), fill=(130, 130, 130))
+    d.text((8, 5), label, font=font(15), fill=(0, 0, 0))
+    d.line((0, h - 1, W, h - 1), fill=(0, 0, 0))
+    return im
+
+
+def cmd_pen(v, a):
+    """redraw what a hidden pen tip wrote, from two spots on the part of the pen that shows"""
+    s, e = time_range(v, a)
+    d = v.outdir(a.out)
+    i0, i1 = v.at(s), v.at(e - 1e-3)
+    if i1 - i0 < 4:
+        die("range is too short to hold writing")
+    top, low = (parse_crop(v, b or die("give --top and --low, x,y,w,h on the pen")) for b in (a.top, a.low))
+    still = [parse_crop(v, b) for b in a.still or []]
+    try:
+        reach = [float(q) for q in a.reach.split(",")]
+        turn = None if a.turn == "auto" else float(a.turn)
+    except ValueError:
+        die("--reach takes numbers like 2,2.5,3 and --turn takes degrees or auto")
+    show = set(np.linspace(i0, i1, 6).round().astype(int))
+    kept = []
+
+    def frames():
+        for i, f in v.stream(i0, i1 + 1, v.W, v.H):
+            if i in show:
+                kept.append((i, f.copy()))
+            yield f
+
+    raw, spots = follow(frames(), top, low, still)
+    good = [k for k in range(2, len(spots)) if not spots[k].edge and spots[k].low > 0.6]
+    P = steady(raw, good)
+    t = v.pts[i0 : i0 + len(P)]
+    names = ["top", "low"] + [f"still {k + 1}" for k in range(len(still))]
+    print(
+        f"followed {len(P)} frames, {clock(t[0])}-{clock(t[-1])}. the boxes are read on the frame at {clock(t[0])}, so take them from that one"
+    )
+    print(
+        "worst match: "
+        + ", ".join(f"{n} {q.low:.2f} at {clock(t[q.low_i])}" for n, q in zip(names, spots))
+        + " (under 0.7 is not to be trusted)"
+    )
+    for n, q in zip(names[:2], spots):
+        if q.edge:
+            print(
+                f"warning: {n} reached the edge of the picture, so the path is wrong from there on. use another spot"
+            )
+    lost = [names[k] for k in range(2, len(spots)) if k not in good]
+    if lost:
+        print(
+            f"left out {', '.join(lost)}: lost, or carried to the edge of the picture. pick spots further in"
+        )
+    if len(good) < 2:
+        print(
+            f"warning: {len(good)} good still spots, so {'zoom and turn' if good else 'any movement'} of the camera is in the path too"
+        )
+    A, B = P[:, 0], P[:, 1]
+    gap = float(np.median(np.hypot(*(B - A).T)))
+    if gap < 4 * max(min(top[2:]), 12):
+        print(
+            f"warning: the two spots are only {gap:.0f} px apart. a lower spot further down the pen gives a cleaner line"
+        )
+    # picture 1: are the spots where they should be?
+    up = 420 / max(v.W, v.H)
+    tiles = []
+    for i, f in kept:
+        im = Image.fromarray(f).resize((int(v.W * up), int(v.H * up)), Image.LANCZOS)
+        dr = ImageDraw.Draw(im)
+        q = raw[i - i0] * up
+        dr.line((*q[0], *(q[0] + max(reach) * (q[1] - q[0]))), fill=(255, 225, 60), width=1)
+        for k, c in enumerate(q):
+            r = 6 if k < 2 else 4
+            dr.ellipse((*(c - r), *(c + r)), outline=(255, 60, 60) if k < 2 else (90, 200, 255), width=2)
+        tiles.append((clock(v.pts[i]), im, None))
+    tag = f"{s:.2f}-{e:.2f}_{top[0]}-{low[0]}_{a.reach.replace(',', '-')}{'_cut' if a.cuts else ''}"
+    report_image(*save(sheet(tiles, 3, *tiles[0][1].size), d, f"pen_check_{tag}.png"))
+    print("  red rings must stay on the same two spots of the pen, blue ones on the background")
+    # picture 2: the path at each reach
+    cuts = [parse_time(q) for q in a.cuts.split(",")] if a.cuts else []
+    edges = [t[0], *cuts, t[-1] + 1]
+    parts, table = [], [t]
+    for r in reach:
+        tip = A + r * (B - A)
+        deg = level(tip) if turn is None else turn
+        tip = turned(tip, deg)
+        table += [tip[:, 0], tip[:, 1]]
+        group = []
+        for q0, q1 in zip(edges[:-1], edges[1:]):
+            m = (t >= q0 - 1e-6) & (t < q1 - 1e-6)
+            if m.sum() >= 4:
+                part = f", {clock(q0)}-{clock(min(q1, t[-1]))}" if cuts else ""
+                group.append((smooth(tip[m]), t[m], f"reach {r:g}, turned {deg:.0f} degrees{part}"))
+        parts.append(group)
+    # two columns when there is much to show; the pieces of one reach keep one scale
+    n = sum(map(len, parts))
+    cols = 1 if n <= 4 else 2
+    W = (MAXPX - 20) // 2 if cols == 2 else 1240
+    H = min(330, MAXPX / math.ceil(n / cols) - 90)
+    rows = []
+    for group in parts:
+        wide, high = (max(np.ptp(q[0][:, k]) for q in group) for k in (0, 1))
+        k = min((W - 90) / max(1.0, wide), H / max(1.0, high))
+        rows += [pen_line(*q, W, k) for q in group]
+    per = math.ceil(n / cols)
+    side = [rows[k * per : (k + 1) * per] for k in range(cols)]
+    full = Image.new(
+        "RGB", (W * cols + 20 * (cols - 1), max(sum(q.height for q in c) for c in side)), "white"
+    )
+    for x, c in enumerate(side):
+        y = 0
+        for q in c:
+            full.paste(q, (x * (W + 20), y))
+            y += q.height
+    report_image(*save(full, d, f"pen_{tag}.png"))
+    print(
+        "  the same path at each reach, blue early to red late, pale where the pen was fast (often in the air), small numbers = seconds. the right reach puts the letters on one line"
+    )
+    path = os.path.join(d, f"pen_{tag}.csv")
+    head = "time," + ",".join(f"x_{r:g},y_{r:g}" for r in reach)
+    np.savetxt(path, np.stack(table, 1), delimiter=",", fmt="%.3f", header=head, comments="")
+    print(f"DATA {path}")
 
 
 def cmd_count(v, a):

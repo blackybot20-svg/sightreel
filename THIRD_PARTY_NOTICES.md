@@ -1,6 +1,6 @@
 # Third-party notices
 
-sightreel's own code is under the [MIT license](LICENSE). It ships one thing made by others:
+sightreel's own code is under the [MIT license](LICENSE). It ships two things made by others:
 
 ## Silero VAD
 
@@ -31,10 +31,16 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Footage in `docs/images/pen.gif`
+
+"[Person Writing on a Paper](https://www.pexels.com/video/person-writing-on-a-paper-9034460/)" by RDNE Stock project on
+Pexels, used under the [Pexels license](https://www.pexels.com/license/), cropped and edited. The footage is not under this
+repository's MIT license.
+
 ## Not shipped, installed beside it
 
 - [FFmpeg](https://ffmpeg.org) is called as a separate program. You install it yourself.
 - NumPy, Pillow and ONNX Runtime are installed by pip under their own licenses. So are PocketSphinx and faster-whisper
   if you ask for them.
-- The lettering in `docs/images/hero.png` and `docs/images/demo.gif` is set in
+- The lettering in `docs/images/hero.png`, `docs/images/demo.gif` and `docs/images/pen.gif` is set in
   [Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1). The font file itself is not in this repository.

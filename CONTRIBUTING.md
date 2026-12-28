@@ -21,6 +21,7 @@ uv run ruff check . && uv run ruff format --check .
 | `video.py` | probing a file, exact frames |
 | `changes.py` | every frame against the one before: cuts, flashes, blips, stalls |
 | `motion.py` | block matching, camera fitting, template search |
+| `pen.py` | following two spots on a pen, and where its hidden tip was |
 | `faults.py` | detectors for faults in the picture |
 | `audio.py` | loudness, hits, silences, pitch, the sound picture |
 | `sound_faults.py` | detectors for faults in the sound |

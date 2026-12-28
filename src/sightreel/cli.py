@@ -11,7 +11,7 @@ from . import __version__
 from .commands.judge import cmd_ask, cmd_check, cmd_doctor
 from .commands.listen import cmd_audio, cmd_speech, cmd_sync
 from .commands.look import cmd_changes, cmd_info, cmd_overview, cmd_read
-from .commands.move import cmd_count, cmd_motion, cmd_timeline, cmd_track, cmd_turns
+from .commands.move import cmd_count, cmd_motion, cmd_pen, cmd_timeline, cmd_track, cmd_turns
 from .video import Video
 
 
@@ -63,6 +63,24 @@ def main():
     q.add_argument("--box", help="x,y,w,h around it at --start")
     q.add_argument("--rows", type=int, default=14)
     q.add_argument("--min", type=float, default=0.55)
+    q = add("pen", cmd_pen, "redraw what a hidden pen tip wrote, from two spots on the pen")
+    q.add_argument("--top", help="x,y,w,h around the pen's very end, on the frame at --start")
+    q.add_argument(
+        "--low",
+        help="x,y,w,h around a second spot as far down the pen as shows in every frame: print, a clip, where it leaves the hand",
+    )
+    q.add_argument(
+        "--still",
+        action="append",
+        help="x,y,w,h on textured background that is never covered; takes the camera's movement out. give two or more",
+    )
+    q.add_argument(
+        "--reach",
+        default="1.8,2.1,2.5,3",
+        help="how far along the pen the tip is: (end to tip) / (end to the low spot). several are drawn (default %(default)s)",
+    )
+    q.add_argument("--turn", default="auto", help="degrees clockwise, or auto to level the line")
+    q.add_argument("--cuts", help="times that split the path into rows: 1.2,2.0")
     q = add("audio", cmd_audio, "loudness, hits, silence, voice pitch, spectrogram")
     q.add_argument("--lufs", action="store_true")
     q = add(
