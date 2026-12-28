@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `pen`: redraws what a hidden pen tip wrote, from two spots on the part of the pen that shows. Tested on one real clip so
   far.
+- The clip from that test, with the tip hidden, in `examples/`, so that anyone can try it.
+- The README says what leaves your computer and when another tool fits better.
 
 ## [0.1.0] - 2026-12-28
 

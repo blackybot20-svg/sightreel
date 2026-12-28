@@ -7,6 +7,18 @@ sightreel pen clip.mp4 --top 375,235,90,85 --low 690,610,120,140 \
     --still 230,110,150,110 --still 550,40,200,110 --still 250,640,150,110
 ```
 
+## Try it
+
+[`examples/pen-puzzle.mp4`](../examples/pen-puzzle.mp4) is the test clip from below, twice in a row, with the tip and the paper
+hidden. The answer is further down this page. From a copy of this repository:
+
+```bash
+sightreel pen examples/pen-puzzle.mp4 --end 4.79 --top 418,365,73,69 --low 674,670,97,114 \
+    --still 300,263,122,89 --still 560,206,162,89 --still 316,694,122,89
+```
+
+It takes a few seconds and prints where it put the drawing.
+
 ## How it works
 
 1. **Two spots on the pen.** `--top` is a box around its very end. `--low` is a box around a second mark, as far down the pen

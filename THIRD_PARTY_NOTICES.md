@@ -31,7 +31,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Footage in `docs/images/pen.gif`
+## Footage in `docs/images/pen.gif` and `examples/pen-puzzle.mp4`
 
 "[Person Writing on a Paper](https://www.pexels.com/video/person-writing-on-a-paper-9034460/)" by RDNE Stock project on
 Pexels, used under the [Pexels license](https://www.pexels.com/license/), cropped and edited. The footage is not under this
@@ -42,5 +42,6 @@ repository's MIT license.
 - [FFmpeg](https://ffmpeg.org) is called as a separate program. You install it yourself.
 - NumPy, Pillow and ONNX Runtime are installed by pip under their own licenses. So are PocketSphinx and faster-whisper
   if you ask for them.
-- The lettering in `docs/images/hero.png`, `docs/images/demo.gif` and `docs/images/pen.gif` is set in
+- The lettering in `docs/images/hero.png`, `docs/images/demo.gif`, `docs/images/pen.gif` and
+  `examples/pen-puzzle.mp4` is set in
   [Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1). The font file itself is not in this repository.

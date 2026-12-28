@@ -20,7 +20,8 @@ Claude takes in text and still pictures. It can't watch a clip or hear it. The u
 frames, which misses whatever happens between them.
 
 sightreel looks at **every frame and the whole sound track**, and turns them into a few pictures and short lines of
-measurements that Claude can read. It runs on your machine, with no account and no API key.
+measurements that Claude can read. It runs on your machine, with no account and no API key. The pictures and numbers it makes
+do go to Claude when Claude reads them. [What leaves your computer](#what-leaves-your-computer).
 
 <p align="center">
   <img src="docs/images/demo.gif" width="640" alt="A clip plays above. Below it, one column of every frame builds a timeline, with a curve of how much changes and a curve of loudness. Three marks appear: 1 wrong frame, sound gone 90 ms, 7 frames frozen.">
@@ -81,6 +82,13 @@ winget install ffmpeg      # Windows
 The skill tells Claude where to look first, when to zoom in and how far to trust each measurement. Any other agent that
 can run a command and open a picture can follow the same guide: [`skills/sightreel/SKILL.md`](skills/sightreel/SKILL.md).
 
+## When another tool fits better
+
+- **You want to know what a video says**, or to sum up a link: take a tool that picks frames and adds a transcript, such as
+  [claude-video](https://github.com/bradautomates/claude-video). sightreel only reads files on your disk, and its speech to
+  text is an extra.
+- **The answer lies between the frames**: a glitch, a movement, a sound that comes late. That is what sightreel is for.
+
 ## Reading a pen without seeing what it writes
 
 <p align="center">
@@ -99,6 +107,9 @@ Both sides got the same clip with the tip and the paper cropped out, the same qu
 
 **This is one clip, and the command was worked out on it**, so it shows that the idea works, not how often. It needs a good
 length of the pen in view. [How to use it and where it fails](docs/pen.md).
+
+Try it yourself on [the clip with the tip hidden](examples/pen-puzzle.mp4), with sightreel, by eye or with any other model.
+The command for it is in [docs/pen.md](docs/pen.md#try-it).
 
 ## How it works
 
@@ -175,6 +186,15 @@ test what it had learned to look for. In the second round, made of kinds it had 
 misses were faults in the sound. No other tool or model was scored.
 [The method, every round and how to run it on your own videos](docs/benchmark.md).
 
+## What leaves your computer
+
+- **The video stays where it is.** sightreel works on the file on your machine and uploads nothing by itself.
+- **What Claude reads goes to Claude.** That is the text the commands print, spoken words included, and the pictures Claude
+  opens, which show frames of your video. It is the same as showing Claude any other file.
+- **`ask` hands a clip to a second model**, and does nothing until you set one up. An address that isn't on your machine is
+  refused unless you add `--allow-remote`. If you name a program of your own as the reader, what it does with the clip is up
+  to that program.
+
 ## Limits
 
 - **It measures sound, it doesn't hear it.** Mood, accent and whether the music is good are out of reach. Sound played
@@ -194,8 +214,8 @@ misses were faults in the sound. No other tool or model was scored.
 ## Contributing
 
 Bug reports with a short clip help the most. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to set up, where things are and how to
-add a detector. The demo clip and the pictures on this page come from [`examples/`](examples), except the pen animation, whose
-footage is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+add a detector. The demo clip and the pictures on this page come from [`examples/`](examples), except the pen animation and the
+pen clip, whose footage is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## License
 
