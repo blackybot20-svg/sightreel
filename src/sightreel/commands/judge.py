@@ -1,0 +1,96 @@
+"""check, ask, doctor: is something broken, a second opinion, what is installed."""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+from ..changes import events, scan, stall_text, stalls
+from ..faults import faults, name_change
+from ..second_reader import ask, config_path
+from ..sound_faults import sound_faults
+from ..speech import have
+from ..util import clock
+from .common import describe_event, info, sound, time_range
+
+
+def cmd_check(v, a):
+    """leads on faults in picture and sound, strongest first"""
+    s, e = time_range(v, a)
+    info(v)
+    B, T = scan(v)
+    ev, g = events(v, B, T)
+    S = sound(v)
+    print(
+        "leads, not verdicts. normal edits, captions and effects also show up here: look at each one with read, timeline or audio"
+    )
+    F = [x for x in faults(v, B, T, ev) if s <= x["t"] < e]
+    fz = [
+        x
+        for x in stalls(v, B, g, ev)
+        if s <= v.pts[x[0]] < e and (x[2] > 1.9 or x[3] > 0.6 and x[1] - x[0] >= 4)
+    ]
+    print("picture:" + ("" if F or fz else " nothing stands out"))
+    for x in sorted(fz, key=lambda x: -x[2] * x[3])[:8]:
+        print("  stall " + stall_text(v, x))
+    for x in [x for x in ev if x["kind"] in ("flash", "cut", "black") and s <= v.pts[x["i"]] < e][:20]:
+        print(describe_event(v, x))
+    for x in F[:3] + [x for x in F[3 : a.top] if x["what"].startswith("uneven")][:2]:
+        if x["what"].startswith(("there", "uneven")):
+            nm = name_change(v, x["i"])
+            x["what"] += f" [{nm}]" if nm else ""
+    for x in F[: a.top]:
+        print(
+            f"  {clock(x['t']):>8} f{x['i']:<5} [{x['s']:.0f}] {x['what']}"
+            + (f" at x,y,w,h={','.join(map(str, x['box']))}" if x["box"] else "")
+            + (f" (+{x['like']} more of this kind)" if x.get("like") else "")
+        )
+    if not S:
+        return
+    Q = [x for x in sound_faults(S) if s <= x["t"] < e]
+    print("sound:" + ("" if Q else " nothing stands out"))
+    for x in Q[: a.top]:
+        print(
+            f"  {clock(x['t']):>8} [{x['s']:.0f}] {x['what']}"
+            + (" (inside speech)" if S.in_speech(x["t"]) else "")
+            + (f" (+{x['like']} more of this kind)" if x.get("like") else "")
+        )
+    print("sound against picture: run sync")
+
+
+def cmd_ask(v, a):
+    ask(v, a, *time_range(v, a))
+
+
+def ffmpeg_version():
+    """(major, minor) of the ffmpeg on PATH, None when it is missing or can't be told"""
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        return None
+    first = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True).stdout.split("\n")[0]
+    m = re.search(r"version n?(\d+)\.(\d+)", first)
+    return (int(m[1]), int(m[2])) if m else (99, 0)  # builds from git carry no number
+
+
+def cmd_doctor(a):
+    """what is installed, and what each missing part would add"""
+
+    def line(ok, name, hint=""):
+        print(("ok       " if ok else "missing  ") + name + ("" if ok else f"  ({hint})"))
+
+    ff = ffmpeg_version()
+    line(ff and ff >= (5, 1), "FFmpeg 5.1 or newer", "required: https://ffmpeg.org/download.html")
+    line(have("onnxruntime"), "onnxruntime: where someone speaks", "pip install onnxruntime")
+    line(
+        have("pocketsphinx"),
+        "pocketsphinx: rough speech to text, word timing",
+        "optional: install sightreel[speech]",
+    )
+    line(
+        have("faster_whisper"),
+        "faster-whisper: better speech to text",
+        "optional: install sightreel[whisper]",
+    )
+    line(os.path.exists(config_path()), "a second reader for ask", "optional: see docs/second-reader.md")
+    if not ff or ff < (5, 1):
+        sys.exit(1)

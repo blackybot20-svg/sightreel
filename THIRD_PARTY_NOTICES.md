@@ -1,0 +1,40 @@
+# Third-party notices
+
+sightreel's own code is under the [MIT license](LICENSE). It ships one thing made by others:
+
+## Silero VAD
+
+`src/sightreel/models/silero_vad_16k_sequence.onnx` is the voice activity model from
+[Silero VAD](https://github.com/snakers4/silero-vad), exported to take a whole clip in one run.
+
+```
+MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Not shipped, installed beside it
+
+- [FFmpeg](https://ffmpeg.org) is called as a separate program. You install it yourself.
+- NumPy, Pillow and ONNX Runtime are installed by pip under their own licenses. So are PocketSphinx and faster-whisper
+  if you ask for them.
+- The lettering in `docs/images/hero.png` and `docs/images/demo.gif` is set in
+  [Inter](https://github.com/rsms/inter) (SIL Open Font License 1.1). The font file itself is not in this repository.

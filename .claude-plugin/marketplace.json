@@ -1,0 +1,12 @@
+{
+  "name": "sightreel",
+  "description": "Let Claude read a video: motion and sound turned into pictures and numbers.",
+  "owner": { "name": "sightreel contributors" },
+  "plugins": [
+    {
+      "name": "sightreel",
+      "source": "./",
+      "description": "Read a video properly: frames from any moment, every-frame change and motion, loudness, hits, voice pitch, sound against picture."
+    }
+  ]
+}

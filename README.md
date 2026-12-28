@@ -1,0 +1,182 @@
+<p align="center">
+  <img src="docs/images/hero.png" width="860" alt="sightreel. Let Claude read a video. Motion and sound, as pictures it can see.">
+</p>
+
+<p align="center">
+  <a href="https://github.com/blackybot20-svg/sightreel/actions/workflows/ci.yml"><img src="https://github.com/blackybot20-svg/sightreel/actions/workflows/ci.yml/badge.svg" alt="Tests"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff7a6b" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-62dccd" alt="Python 3.10 or newer">
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#results">Results</a> ·
+  <a href="#limits">Limits</a>
+</p>
+
+Claude takes in text and still pictures. It can't watch a clip or hear it. The usual way round that is a sheet of sampled
+frames, which misses whatever happens between them.
+
+sightreel looks at **every frame and the whole sound track**, and turns them into a few pictures and short lines of
+measurements that Claude can read. It runs on your machine, with no account and no API key.
+
+<p align="center">
+  <img src="docs/images/demo.gif" width="640" alt="A clip plays above. Below it, one column of every frame builds a timeline, with a curve of how much changes and a curve of loudness. Three marks appear: 1 wrong frame, sound gone 90 ms, 7 frames frozen.">
+</p>
+
+There are three faults in this 8 second clip. The 20 frames of [this sheet](docs/images/overview.png) show none of them. One
+command points at all three:
+
+```console
+$ sightreel check demo.mp4
+picture:
+  stall 5.467 stops dead for 7 frames (233 ms), then carries on smoothly
+            4.000  f120   cut
+     2.333 f70    [366] there and back: a patch is different for 1 frame only at x,y,w,h=480,73,168,98
+sound:
+     3.202 [40] sound cuts to nothing for 85 ms, was -20 dB around it
+     ...
+```
+
+## Quick start
+
+You need Python 3.10 or newer and [FFmpeg](https://ffmpeg.org/download.html) 5.1 or newer.
+
+**1. Install the command**
+
+```bash
+uv tool install git+https://github.com/blackybot20-svg/sightreel
+```
+
+<details>
+<summary>With pipx or pip, and how to get FFmpeg</summary>
+
+```bash
+pipx install git+https://github.com/blackybot20-svg/sightreel
+pip install git+https://github.com/blackybot20-svg/sightreel    # inside a virtual environment
+```
+
+```bash
+brew install ffmpeg        # macOS
+sudo apt install ffmpeg    # Debian, Ubuntu
+winget install ffmpeg      # Windows
+```
+
+`sightreel doctor` tells you what is there and what is missing.
+
+</details>
+
+**2. Add the skill to Claude Code**
+
+```
+/plugin install sightreel --marketplace blackybot20-svg/sightreel
+```
+
+**3. Ask about a video**
+
+> What goes wrong in `~/Movies/clip.mp4`, and when?
+
+The skill tells Claude where to look first, when to zoom in and how far to trust each measurement. Any other agent that
+can run a command and open a picture can follow the same guide: [`skills/sightreel/SKILL.md`](skills/sightreel/SKILL.md).
+
+## How it works
+
+A model that sees one picture at a time can still read time, if time is drawn as space.
+
+<p align="center">
+  <img src="docs/images/timeline.png" width="860" alt="Output of the timeline command: a column and a row of every frame side by side, a change curve, loudness and a spectrogram on one time axis.">
+</p>
+
+This is `sightreel timeline demo.mp4 --start 1.5 --end 6.5`, untouched. The top band is **one column of pixels from every
+frame**, side by side. The ball draws the wave it moves in. The second band does the same with one row, so the posts that
+slide by become slanted lines. Below them are how much each frame changes, the loudness and a spectrogram, all on the same
+time axis.
+
+Faults now have a shape:
+
+- **Seven frozen frames** are the flat piece just after 5.5 s, with red dashes under it.
+- **The sound dropout** is the black column at 3.2 s.
+- **The one wrong frame** is the spike in the orange curve at 2.33 s. The columns miss it, so `check` gives its place, and
+  `read` shows it at the full frame rate:
+
+<p align="center">
+  <img src="docs/images/read.png" width="640" alt="Frames 69, 70 and 71 side by side. Only frame 70 has a green patch in the sky.">
+</p>
+
+Three rules hold everywhere:
+
+1. **Exact frames.** Ask for frame 70 and you get frame 70, also with a variable frame rate, B-frames or a rotated phone
+   video. The tests read a number that is drawn into every frame.
+2. **A price on every picture.** Each picture prints what it costs in visual tokens and stays inside a budget. A full
+   overview is about 2,900. Repeated frames are left out.
+3. **Leads, not verdicts.** `check` says what it measured and where. Whether a jump is a fault or a joke is for the reader
+   to decide.
+
+## Commands
+
+| | command | what it gives |
+|---|---|---|
+| **Look** | `overview` | frames, cuts, stalls, sudden changes and sound in one picture. Start here |
+| | `read` | frames from any moment, at any rate, cropped as tight as you like |
+| | `changes` | every frame against the one before: cuts, flashes, blips, stalls, fades |
+| **Follow** | `timeline` | the picture above |
+| | `motion` | what moves where and how fast, with the camera's own movement taken out |
+| | `track` | the path, speed, stops and jumps of one thing |
+| | `turns`, `count` | how often a wheel turns and which way, how often a lamp blinks |
+| **Listen** | `audio` | loudness, spectrogram, hits by type, silences, voice pitch, tempo |
+| | `sync` | how many milliseconds the sound is early or late |
+| | `speech` | speech to text, or the times of words you already know |
+| **Judge** | `check` | leads on more than 20 kinds of fault in picture and sound, strongest first |
+| | `ask` | a [second model's opinion](docs/second-reader.md), checked against the measurements. Off until you set it up |
+
+Every command takes `--start` and `--end`. `sightreel COMMAND --help` lists the rest.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/motion.png" alt="Arrows on a frame, and a trail that shows where the ball was from early in blue to late in red"><br><b>motion</b>: arrows, and a trail from early (blue) to late (red)</td>
+<td width="50%"><img src="docs/images/track.png" alt="The path of the ball on the first frame, with curves for x, y and speed"><br><b>track</b>: one thing's path and speed</td>
+</tr>
+</table>
+
+## Results
+
+A script hid one fault in each of 48 short clips and left 15 alone. Claude sessions that knew neither the answers nor the
+kinds of fault looked for them.
+
+| | faults found | shorter than 0.35 s | false alarms |
+|---|---|---|---|
+| **Claude with sightreel** | **41 of 48** | **13 of 14** | **0 of 15** |
+| Claude with 20 frames and a spectrogram | 24 of 48 | 4 of 14 | 1 of 15 |
+
+This is a small test that we made ourselves, and **the tool was improved between its four rounds**, so the later rounds partly
+test what it had learned to look for. In the second round, made of kinds it had never met, it was 8 of 12 against 4. All 7
+misses were faults in the sound. No other tool or model was scored.
+[The method, every round and how to run it on your own videos](docs/benchmark.md).
+
+## Limits
+
+- **It measures sound, it doesn't hear it.** Mood, accent and whether the music is good are out of reach. Sound played
+  backwards is easy to miss.
+- **Speech to text is an extra.** Install `"sightreel[whisper] @ git+https://github.com/blackybot20-svg/sightreel"`, then run
+  `speech --model small`. That path has only been tested with a stand-in model so far. The `[speech]` extra uses the small
+  PocketSphinx instead, which got most words wrong on a clip with music.
+- **`check` finds more than faults.** Captions that pop, hard cuts and bouncy effects show up too. That is why it gives leads
+  and strengths.
+- **Small and faint things slip through.** Anything under about 1/40 of the picture needs a crop.
+- **`track` can slide onto a look-alike.** It prints how well it matches, so look at that number.
+- **Big pictures suit recent models.** Claude 4.7 and later take pictures of this size whole. For older ones add
+  `--budget 1200` to `overview` and `read`, and `--width 1200` to `timeline`.
+
+## Contributing
+
+Bug reports with a short clip help the most. [CONTRIBUTING.md](CONTRIBUTING.md) shows how to set up, where things are and how to
+add a detector. The demo clip and every picture on this page come from [`examples/`](examples).
+
+## License
+
+[MIT](LICENSE). It includes the [Silero VAD](https://github.com/snakers4/silero-vad) model, also MIT. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+sightreel is an independent project. It is not made or endorsed by Anthropic.
