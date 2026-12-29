@@ -185,6 +185,8 @@ class Film:
         )
         try:
             with open(d, "rb") as f:
+                if hasattr(os, "getuid") and os.fstat(f.fileno()).st_uid != os.getuid():
+                    raise OSError("someone else put this file here")  # a pickle can run code
                 return pickle.load(f)
         except (OSError, EOFError, pickle.UnpicklingError, AttributeError):
             got = make()

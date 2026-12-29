@@ -15,6 +15,12 @@ from ..speech import have
 from ..util import clock
 from .common import MAYBE, describe_event, find_stalls, info, print_recording, sound, time_range
 
+MOVEMENT = (
+    "NOT looked at: whether people and things move right (throws, hits, steps, hands, things passing through each other)."
+    " In an animation, a game clip or a generated video that is where most mistakes are: run review, and don't say"
+    ' "nothing wrong" before you have gone through its sheets'
+)
+
 
 def cmd_check(v, a):
     """leads on faults in picture and sound, strongest first"""
@@ -54,7 +60,7 @@ def cmd_check(v, a):
             + (f" (+{x['like']} more of this kind)" if x.get("like") else "")
         )
     if not S:
-        return
+        return print(MOVEMENT)
     Q = [x for x in sound_faults(S) if s <= x["t"] < e]
     print("sound:" + ("" if Q else " nothing stands out"))
     for x in Q[: a.top]:
@@ -64,6 +70,7 @@ def cmd_check(v, a):
             + (f" (+{x['like']} more of this kind)" if x.get("like") else "")
         )
     print("sound against picture: run sync")
+    print(MOVEMENT)
 
 
 def cmd_ask(v, a):

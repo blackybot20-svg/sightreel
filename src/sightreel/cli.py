@@ -29,6 +29,7 @@ from .commands.move import (
     cmd_track,
     cmd_turns,
 )
+from .commands.review import cmd_review
 from .latest import resolve
 from .util import die
 from .video import Video
@@ -234,6 +235,12 @@ def main():
     )
     q.add_argument("--close", action="store_true", help="a close-up picture of every single sound")
     q.add_argument("--most", type=int, default=24, help="at most this many sounds (default %(default)s)")
+    q = add(
+        "review",
+        cmd_review,
+        "movement in an animation, game clip or generated video: every action shown densely, jumps marked, a list to judge by",
+    )
+    q.add_argument("--budget", type=int, default=20000, help="tokens for all sheets together")
     q = add(
         "check",
         cmd_check,

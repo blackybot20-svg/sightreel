@@ -13,7 +13,24 @@ told the answers or what kinds of fault to expect.
 | **Claude with sightreel** | **41 of 48** | **13** | **0** |
 | Claude with a sheet of 20 frames and a spectrogram | 24 of 48 | 4 | 1 |
 
-By round:
+**This comparison was not a fair one.** The second Claude got only 20 ready-made frames and one spectrogram for each clip. It
+didn't have the video, so it couldn't look closer.
+
+### The fairer comparison
+
+On 29 December 2026 we ran the clips of round 3 again. Both sides were fresh sessions with the video itself, and the one
+without sightreel made its own frames and spectrograms with FFmpeg.
+
+| | faults found | false alarms on 4 clean clips |
+|---|---|---|
+| Claude with sightreel | 15 of 16 | 0 |
+| Claude with the video and its own tools | 15 of 16 | 0 |
+
+That is a tie. sightreel had been improved on these clips before, which should have helped it. The other rounds were not run
+again. So this test doesn't show that sightreel finds more planted faults than a Claude that takes the video apart by itself.
+
+### The first comparison by round
+
 
 | round | what was in it | with sightreel | 20 frames + spectrogram |
 |---|---|---|---|
@@ -22,7 +39,7 @@ By round:
 | 3 | a mix, with more new kinds | 15 of 16 | 12 of 16 |
 | 4 | mostly sound | 8 of 9 | 5 of 9 |
 
-### Read these numbers with care
+### Read the first comparison with care
 
 - **The tool was improved between rounds**, from what it had missed. Later rounds partly test kinds it had already been
   taught to look for. Round 2 is the nearest to a cold test.

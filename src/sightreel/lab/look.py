@@ -125,3 +125,48 @@ def plot(series, path, marks=()):
         d.text((X(t) - 12, H * len(series) + 4), f"{t:.2f}", font=font(12), fill=(150, 150, 160))
     im.save(path)
     return path
+
+
+def sheet(path, times, boxes=None, out="sheet.png", cols=None, width=None, names=None):
+    """many small pictures on one sheet, the time on each. times: a list, or (start, end, step). boxes: none (whole frame), one box
+    (x, y, w, h), or a list of boxes: then every box is a row and every time a column"""
+    from ..latest import resolve
+    from ..video import Video
+
+    v = Video(resolve(str(path)))
+    if isinstance(times, tuple) and len(times) == 3:
+        times = np.arange(times[0], times[1] + 1e-6, times[2])
+    ids = [v.at(float(t)) for t in times]
+    rows = boxes is not None and np.ndim(boxes) == 2
+    B = (
+        [tuple(int(q) for q in b) for b in boxes]
+        if rows
+        else [tuple(int(q) for q in boxes) if boxes is not None else (0, 0, v.W, v.H)]
+    )
+    cols = len(ids) if rows else cols or min(len(ids), 8 if B[0][2] >= B[0][3] else 12)
+    width = width or max(48, min(480, 1500 // cols))
+    f = font(max(11, min(16, width // 11)))
+    tiles = []
+    for r, b in enumerate(B):
+        x, y = max(0, b[0]), max(0, b[1])
+        b = (x, y, max(8, min(b[2], v.W - x)), max(8, min(b[3], v.H - y)))
+        h = max(8, round(width * b[3] / b[2]))
+        got = dict(v.grab(ids, width, h, b))
+        for i in ids:
+            im = Image.fromarray(got[i])
+            d = ImageDraw.Draw(im)
+            s = f"{v.pts[i]:.2f}" + (f" {names[r] if names else r}" if rows else "")
+            d.rectangle((0, 0, d.textlength(s, font=f) + 4, f.size + 3), fill=(0, 0, 0))
+            d.text((2, 1), s, fill=(255, 225, 90), font=f)
+            tiles.append(im)
+    n = len(tiles)
+    lines = -(-n // cols)
+    hs = [max(t.height for t in tiles[k * cols : (k + 1) * cols]) for k in range(lines)]
+    page = Image.new("RGB", (cols * (width + 2), sum(hs) + 2 * lines), (0, 0, 0))
+    y = 0
+    for k in range(lines):
+        for c, t in enumerate(tiles[k * cols : (k + 1) * cols]):
+            page.paste(t, (c * (width + 2), y))
+        y += hs[k] + 2
+    page.save(out)
+    return f"{out} ({page.width}x{page.height}, {n} pictures)"

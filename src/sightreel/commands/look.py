@@ -115,7 +115,8 @@ def cmd_overview(v, a):
         print_sound(S, s, e, brief=True)
     report_image(*save(full, d, "overview.png", places(sorted(ids), c, tw, th, None, (v.W, v.H))))
     print(
-        "next: sightreel read FILE --start S --end E --fps N [--crop x,y,w,h]   |   timeline / motion / track / audio / speech / sync for the same range"
+        "next: sightreel read FILE --start S --end E --fps N [--crop x,y,w,h]   |   timeline / motion / track / audio / speech / sync for the same range\n"
+        "drawn, rendered, played or generated, not filmed? these few frames don't show whether it MOVES right: sightreel review FILE"
     )
 
 

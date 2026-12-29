@@ -10,10 +10,13 @@ f.draw([m], "check.png")            # the second look: what was measured, drawn 
 """
 
 from .film import Film, Plane
+from .heard import heard_from, same_sound
 from .keep import blocks, keep
 from .keep import shelf as keep_folder
-from .look import plot
+from .look import plot, sheet
 from .series import Series, line_up
+from .source import source
+from .steady import Steady, draw_strips
 from .track import Track
 
 
@@ -22,4 +25,27 @@ def open(path, start=None, end=None, rate=30.0, size=800, box=None):
     return Film(path, start, end, rate, size, box)
 
 
-__all__ = ["Film", "Plane", "Series", "Track", "blocks", "keep", "keep_folder", "line_up", "open", "plot"]
+def steady(path, start=None, end=None, rate=15.0, at=None, leave_out=(), only=None):
+    """a film of any length held still on one of its frames. only / leave_out: boxes that rest / that move (x, y, w, h)"""
+    return Steady(path, start, end, rate, at, leave_out, only)
+
+
+__all__ = [
+    "Film",
+    "Plane",
+    "Series",
+    "Steady",
+    "Track",
+    "blocks",
+    "draw_strips",
+    "heard_from",
+    "keep",
+    "keep_folder",
+    "line_up",
+    "open",
+    "plot",
+    "same_sound",
+    "sheet",
+    "source",
+    "steady",
+]
