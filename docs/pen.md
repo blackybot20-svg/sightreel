@@ -28,6 +28,8 @@ You get a check picture of the followed pen, a picture of the path at the likeli
 lowest panel shows the path as the camera sees it, for drawings. The CSV holds the time, the path of the tip at every reach
 (`x_2.4`, `y_2.4`, before it is made level), the two ends of the visible pen, the match and `ink` (1 or 0).
 
+If the tip shows at some moment, `--tip T:x,y` measures the reach there instead of guessing it from the pen's width.
+
 `--also T:x0,y0,x1,y1` tells the command where the pen is at another time, for when it gets lost.
 The other way, with two boxes `--top` and `--low` on marks of the pen and `--still` boxes on the background, is still there. When
 the pen has clear marks, run both and compare.

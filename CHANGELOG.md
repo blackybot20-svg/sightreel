@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- `pen --tip T:x,y` measures how far along the pen the tip is, from one moment that shows it. `pen` names `--still` boxes that got
+  lost and says when they sit on something that moves.
 - `review` for the movement in animations, game clips and generated video: the story on dense sheets, every sudden moment close
   up frame by frame, measured jumps marked, and a list to judge by. `check` and `overview` say that they don't look at movement.
 - Ready solvers for long jobs, in the lab: `source` (which film a shot comes from, from when, how fast, backwards, mirrored),

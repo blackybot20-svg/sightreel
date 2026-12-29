@@ -993,7 +993,13 @@ def cmd_whole_pen(v, a):
     for q in a.also or []:
         at, _, q = q.partition(":")
         also.append((parse_time(at), *numbers(q, 4, "--also takes TIME:x0,y0,x1,y1")))
+    seen_tip = []
+    for q in a.tip or []:
+        at, _, q = q.partition(":")
+        seen_tip.append((parse_time(at), *numbers(q, 2, "--tip takes TIME:x,y")))
     t = v.pts[i0 : i1 + 1]
+    if any(not t[0] - 0.02 <= q[0] <= t[-1] + 0.02 for q in seen_tip):
+        die("--tip needs a moment between --start and --end")
     frames = lambda: (f for _, f in v.stream(i0, i1 + 1, v.W, v.H))
     end, low, match = pen_track.track(frames, t, pen, also)
     n = len(end)
@@ -1022,6 +1028,16 @@ def cmd_whole_pen(v, a):
     raw = np.array(raw).reshape(n, -1, 2)
     sure = [k for k, q in enumerate(still) if not q.edge and q.low > (0.6 if a.still else 0.75)]
     group = sure if a.still else pen_track.moves_as_one(raw, sure)
+    for k, q in enumerate(still if a.still else []):
+        if k not in sure:
+            why = "reached the edge of the picture" if q.edge else f"was lost at {clock(t[q.low_i])}"
+            print(f"warning: --still {a.still[k]} {why}, so it is not used. take another spot")
+    if a.still and len(group) > 1:
+        apart = np.hypot(*(raw[:, group, None] - raw[:, None, group]).transpose(3, 0, 1, 2))
+        if np.ptp(apart, 0).max() > 4 + 0.02 * max(v.W, v.H):
+            print(
+                "warning: the --still boxes don't keep their distance: one of them sits on something that moves"
+            )
     if not a.still and len(group) < 3:  # two spots can agree by chance
         group = []
     camera = pen_track.still_camera(raw, group)
@@ -1065,15 +1081,28 @@ def cmd_whole_pen(v, a):
     # most pens are about 14 times as long as they are thick
     span = float(np.median(np.hypot(*(low - end).T)))
     likely = float(np.clip(14 * pen[4] / span, 1.2, 20))
+    measured = pen_path.reach_seen(t, end, low, seen_tip)
+    if measured:
+        likely = float(np.median([r for r, off in measured if off <= pen[4]] or [r for r, _ in measured]))
+        for (at, x, y), (r, off) in zip(seen_tip, measured):
+            print(f"tip at {clock(at)}: reach {r:.2f}, {off:.0f} px beside the pen's line")
+            if off > pen[4]:
+                print("  that is too far off: look at the point and at pen_check again")
     ink, straight = None, np.eye(2)
     if seen := pen_ink.look(t, end_, low_, likely):
-        ink, likely, straight = pen_ink.tidy(t, seen[0]), *seen[1:]
+        ink, straight = pen_ink.tidy(t, seen[0]), seen[2]
+        likely = likely if measured else seen[1]
         if ink.sum() < 4:  # nothing looks like writing, so show it all
             ink = None
+    near = (0.92, 1, 1.08) if measured else (0.7, 1, 1.4)
     reach = (
-        [float(q) for q in a.reach.split(",")] if a.reach else [round(likely * q, 1) for q in (0.7, 1, 1.4)]
+        [float(q) for q in a.reach.split(",")]
+        if a.reach
+        else [round(likely * q, 1 + bool(measured)) for q in near]
     )
     how = "the pen's width" if ink is None else "the pen's width and the way it moves"
+    if measured:
+        how = "the tip you pointed at"
     print(f"the tip should be at a reach of about {likely:.1f}, going by {how}")
     if ink is not None:
         edge = np.flatnonzero(np.diff(np.r_[0, ink, 0]))

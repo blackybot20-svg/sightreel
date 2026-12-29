@@ -189,6 +189,11 @@ def main():
         action="append",
         help="with --pen: TIME:x0,y0,x1,y1, where the pen is at another time, for when it gets lost",
     )
+    q.add_argument(
+        "--tip",
+        action="append",
+        help="with --pen: TIME:x,y, where the tip is at a moment that shows it. then the reach is measured, not guessed",
+    )
     q.add_argument("--top", help="x,y,w,h around the pen's very end, on the frame at --start")
     q.add_argument(
         "--low",
