@@ -185,16 +185,18 @@ Every command takes `--start` and `--end`. `sightreel COMMAND --help` lists the 
 ## Results
 
 A script hid one fault in each of 48 short clips and left 15 alone. Claude sessions that knew neither the answers nor the
-kinds of fault looked for them.
+kinds of fault looked for them, with and without sightreel. We compared twice, and the second time was the fairer one:
 
-| | faults found | shorter than 0.35 s | false alarms |
-|---|---|---|---|
-| **Claude with sightreel** | **41 of 48** | **13 of 14** | **0 of 15** |
-| Claude with 20 frames and a spectrogram | 24 of 48 | 4 of 14 | 1 of 15 |
+| what Claude without sightreel had | with sightreel | without |
+|---|---|---|
+| **the video itself and its own tools**, so it made its own frames with FFmpeg | **15 of 16** | **15 of 16** |
+| only 20 ready-made frames and a spectrogram | 41 of 48 | 24 of 48 |
 
-This is a small test that we made ourselves, and **the tool was improved between its four rounds**, so the later rounds partly
-test what it had learned to look for. In the second round, made of kinds it had never met, it was 8 of 12 against 4. All 7
-misses were faults in the sound. No other tool or model was scored.
+**So on planted faults a careful Claude that works on the video itself does as well.** The first comparison held it back. The
+16 are the third of the four rounds, and there neither side reported a fault in the 4 clean clips.
+
+This is a small test that we made ourselves, and the tool was improved between its rounds, so the later ones partly test
+what it had learned to look for. No other tool or model was scored.
 [The method, every round and how to run it on your own videos](docs/benchmark.md).
 
 ## What leaves your computer

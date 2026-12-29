@@ -25,6 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `overview` says whether the camera moves. `read` takes several ranges, the sharpest frame nearby, and boxes measured on a
   sheet.
 - `pen --pen` tells ink from moves in the air, dots the air, and stands the letters up. The CSV has an `ink` column.
+- README and `docs/benchmark.md` add a fairer comparison on planted faults, and it is a tie: 15 of 16 with sightreel and 15 of 16
+  for a Claude that had the video and its own tools. The older 41 against 24 of 48 was against a Claude with only 20 frames.
 - `hear turn` no longer gives half the rate when every other tone of an engine is nearly missing.
 - The guide has a page of its own for boxes, timing, sound, long videos, shuffles, light and measuring.
 
