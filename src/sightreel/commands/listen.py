@@ -6,25 +6,37 @@ import numpy as np
 
 from ..audio import lufs, speech_spans
 from ..changes import events, scan, steps
+from ..heard import closeups, heard
+from ..scenes import CACHE, long_scan
 from ..sheets import save
 from ..speech import align_script, have, local_whisper_model, transcribe_sphinx, transcribe_whisper
 from ..util import clock, die
-from ..video import Video
-from .common import print_sound, report_image, sound, time_range
+from .common import print_among, print_heard, print_sound, report_image, sound, time_range
 
 
 def cmd_audio(v, a):
-    s, e = time_range(v, a) if isinstance(v, Video) else (0, 0)
+    s, e = time_range(v, a)
     d = v.outdir(a.out)
-    S = sound(v)
+    S = sound(v, s, e)
     if not S:
         return print("this video has no audio track")
     if a.lufs:
         print("integrated loudness %s LUFS, range %s LU, true peak %s dBFS (whole file)" % lufs(v.path))
     print_sound(S, s, min(e, S.dur))
-    B, T = scan(v)
-    cuts = [v.pts[x["i"]] for x in events(v, B, T)[0] if x["kind"] == "cut"]
+    e = min(e, S.dur)
+    ev = heard(S, s, e, a.most)
+    print_heard(ev, S, s, e, a.most)
+    if a.among:
+        print_among(ev, S, a.among)
+    if v.n and v.dur > 90:
+        known = os.path.exists(os.path.join(v.outdir(), CACHE))
+        cuts = [v.pts[int(i)] for i in long_scan(v)["cuts"]] if known or e - s > 0.5 * v.dur else []
+    else:
+        cuts = [v.pts[x["i"]] for x in events(v, *scan(v))[0] if x["kind"] == "cut"] if v.n else []
     report_image(*save(S.picture(s, e, marks=cuts), d, f"audio_{s:.2f}-{e:.2f}.png"))
+    if a.close and ev:
+        print("close-ups: one sound each, own time axis and brightness, the steady background taken out")
+        report_image(*save(closeups(S, ev), d, f"close_{s:.2f}-{e:.2f}.png"))
 
 
 def cmd_speech(v, a):
@@ -77,7 +89,7 @@ def cmd_speech(v, a):
 def cmd_sync(v, a):
     """does the sound land on the picture? offsets in ms"""
     s, e = time_range(v, a)
-    S = sound(v)
+    S = sound(v, s, e)
     if not S:
         return print("this video has no audio track")
     B, T = scan(v)

@@ -1,5 +1,6 @@
-"""motion, timeline, track, pen, count, turns: how things move."""
+"""motion, edges, timeline, track, pen, count, turns: how things move."""
 
+import json
 import math
 import os
 
@@ -8,10 +9,12 @@ from PIL import Image, ImageDraw
 
 from .. import pen_path, pen_track
 from ..changes import components
+from ..edges import busy_box, pace
+from ..follow import several
 from ..motion import camera, describe, flow, gray, ncc
 from ..pen import Spot, follow, level, smooth, soft, steady, turned
 from ..pen import curve as rounded
-from ..sheets import MAXPX, save, sheet
+from ..sheets import MAXPX, from_picture, layout, places, save, sheet
 from ..util import clock, compass, die, font, parse_time, turbo
 from ..video import parse_crop
 from .common import curve, report_image, scan_size, sound, time_range
@@ -36,6 +39,10 @@ def cmd_motion(v, a):
     print(
         f"motion {clock(v.pts[i0])}-{clock(v.pts[i1])}, each row compares two frames {step * v.dt * 1000:.0f} ms apart. speeds in source px per second"
     )
+    if len(starts) > 1 and v.pts[starts[1]] - v.pts[starts[0]] > 0.6:
+        print(
+            f"only {len(starts)} looks, {v.pts[starts[1]] - v.pts[starts[0]]:.1f} s apart: what happens between them is not here. shorten the range or raise --rows"
+        )
     rows = []
     for i in starts:
         ga, gb = gray(fr[i]), gray(fr[i + step])
@@ -155,6 +162,94 @@ def cmd_motion(v, a):
             if lined
             else "the camera moves too much to line frames up, so the trail smears; trust the arrows and rows"
         )
+
+
+def cmd_edges(v, a):
+    """both ends of one action: frames close together on the part that moves, and how much moves in each"""
+    if a.at is not None:
+        at = parse_time(a.at)
+        a.start, a.end = str(max(0, at - a.around)), str(at + a.around)
+    s, e = time_range(v, a)
+    if e - s > 30:
+        die("over 30 s; give --at TIME of the action, or a shorter --start/--end")
+    d = v.outdir(a.out)
+    i0, i1 = v.at(s), v.at(e - 1e-3)
+    crop = parse_crop(v, a.crop)
+    t, E = pace(v, i0, i1, crop)
+    if not len(t):
+        die("range is too short")
+    own = E.sum((1, 2))
+    box = crop or (None if a.whole else busy_box(E, v.W, v.H))
+    n = min(i1 - i0 + 1, max(2, round((e - s) * a.fps)))
+    ids = np.unique(np.linspace(i0, i1, n).round().astype(int))
+    cw, ch = box[2:] if box else (v.W, v.H)
+    c, r, tw, th, _ = layout(len(ids), cw, ch, a.budget - 300)
+    top = max(np.percentile(own, 98), 1e-6)
+    tint = lambda x: tuple(int(q) for q in turbo(min(1, x / top) ** 0.7))
+    S = sound(v)
+    hits = [o for o in S.onsets if s <= o["t"] < e and not o["speech"]] if S else []
+    hits = sorted(hits, key=lambda o: -(o["s"] + o["jump"] * 0.3))[: max(3, round(e - s))]  # the strong ones
+    hits = sorted(o["t"] for o in hits)
+    half = (v.pts[i1] - v.pts[i0]) / max(1, len(ids) - 1) / 2
+    tiles = []
+    for i, x in v.grab(ids, tw, th, box):
+        near = [q for q in hits if abs(q - v.pts[i]) <= half]
+        tiles.append(
+            (
+                f"{clock(v.pts[i])}" + (" HIT " + ",".join(f"{q:.2f}" for q in near[:2]) if near else ""),
+                x,
+                tint(np.interp(v.pts[i], t, own)),
+            )
+        )
+    im = sheet(tiles, c, tw, th)
+    hh = 92
+    full = Image.new("RGB", (im.width, im.height + hh), (16, 16, 20))
+    full.paste(im, (0, 0))
+    dr = ImageDraw.Draw(full)
+    y0, y1 = im.height + 6, im.height + 70
+    X = lambda q: (q - s) / (e - s) * im.width
+    for k in range(im.width):
+        q = np.interp(s + (e - s) * k / im.width, t, own)
+        dr.line((k, y1, k, y1 - min(1, q / top) * (y1 - y0)), fill=tint(q))
+    for q in hits:
+        dr.line((X(q), y0, X(q), y1), fill=(255, 255, 255))
+    st = next(q for q in (0.2, 0.5, 1, 2, 5) if (e - s) / q <= im.width / 45 or q == 5)
+    q = math.ceil(s / st - 1e-9) * st
+    while q < e:
+        dr.text(
+            (X(q), y1 + 11),
+            f"{q:g}" if st >= 1 else f"{q:.1f}",
+            font=font(12),
+            fill=(255, 225, 90),
+            anchor="mm",
+        )
+        dr.line((X(q), y1, X(q), y1 + 4), fill=(255, 225, 90))
+        q += st
+    where = (
+        f" shown: {','.join(map(str, box))} (the part that moves; --whole for the full picture)"
+        if box and not crop
+        else ""
+    )
+    print(f"edges {clock(s)}-{clock(e)}, a frame every {half * 2:.2f} s.{where}")
+    print(
+        "the colour of a frame's time and of the curve: blue = nothing moves on its own there, red = most. camera taken out"
+    )
+    if hits:
+        print("strongest hits in the sound: " + ", ".join(clock(q) for q in hits))
+    if tw < 230 and len(ids) > 12:
+        print("the tiles are small: a shorter range or --crop shows more")
+    print(
+        "say for every frame: before, reach, take hold, act, put down, let go, after. the whole action runs from take hold to let go, its core is only act."
+        + f" to the frame: read --fps 15 --times A-B,C-D around the two edges{' --crop ' + ','.join(map(str, box)) if box else ''}"
+    )
+    report_image(
+        *save(
+            full,
+            d,
+            f"edges_{s:.2f}-{e:.2f}{'_' + '-'.join(map(str, crop)) if crop else '_whole' if a.whole else ''}.png",
+            places(ids, c, tw, th, box, (v.W, v.H)),
+        )
+    )
 
 
 def cmd_timeline(v, a):
@@ -414,6 +509,307 @@ def cmd_track(v, a):
     full.paste(A, (0, 0))
     full.paste(C, (A.width + 4, 0))
     report_image(*save(full, d, f"track_{s:.2f}-{e:.2f}_{bx[0]}-{bx[1]}.png"))
+
+
+def stretch(v, q):
+    """'cup@4.2-11' or 'f120-f300': (name or None, start, end) in seconds"""
+    name, _, r = q.rpartition("@")
+    try:
+        a, b = (v.pts[min(v.n - 1, int(x[1:]))] if x.startswith("f") else parse_time(x) for x in r.split("-"))
+    except ValueError:
+        die(
+            f"can't read {q}; it is a stretch such as 4.2-11 or f120-f300, with NAME@ before it when there are several"
+        )
+    return name or None, a - 1e-3, b + 1e-3
+
+
+def given_boxes(v, a):
+    """every --at as {name: {frame: (x, y, w, h) in source pixels}}"""
+    out = {}
+    for q in a.at or []:
+        name, _, rest = q.rpartition("@")
+        for one in rest.split():
+            try:
+                when, _, b = one.rpartition(":")
+                b = [float(x) for x in b.split(",")]
+                if len(b) != 4:
+                    raise ValueError
+                i = None if not when else int(when[1:]) if when[0] == "f" else v.at(parse_time(when))
+                if a.on:
+                    if i is None and len(a.on) > 1:
+                        raise ValueError
+                    i, b = from_picture(a.on, b, i)
+                elif i is None:
+                    raise ValueError
+                elif max(b) <= 1:
+                    b = [b[0] * v.W, b[1] * v.H, b[2] * v.W, b[3] * v.H]
+            except ValueError:
+                die(
+                    f"can't read --at {one}; it is TIME:x,y,w,h, for example 3.2:410,220,90,120, or fN:x,y,w,h. with one --on PICTURE x,y,w,h is enough"
+                )
+            out.setdefault(name or "it", {})[i] = tuple(b)
+    return out
+
+
+def cmd_follow(v, a):
+    """one or more things through a long stretch, from boxes given at a few moments"""
+    s, e = time_range(v, a)
+    d = v.outdir(a.out)
+    i0, i1 = v.at(s), v.at(e - 1e-3) + 1
+    given, kept = given_boxes(v, a), os.path.join(d, "follow_given.json")
+    hidden, away, inside = {}, {}, {}
+    if a.more:  # what the last run was given, with what is new on top
+        try:
+            with open(kept) as f:
+                old = json.load(f)
+        except OSError:
+            die("--more adds to the last run of follow on this video, and there is none")
+        for name, q in old["given"].items():
+            given[name] = {int(i): tuple(b) for i, b in q.items()} | given.get(name, {})
+        hidden, away, inside = old["hidden"], old["away"], old.get("inside", {})
+        a.frames = a.frames or old["frames"]
+    if not given:
+        die("--at TIME:x,y,w,h: the thing's box at one moment, or several")
+    for q in a.drop or []:
+        name, _, when = q.rpartition("@")
+        for i in when.split(","):
+            i = int(i[1:]) if i.startswith("f") else v.at(parse_time(i))
+            for n in [name] if name else list(given):
+                if given.get(n, {}).pop(i, None) is None or not given[n]:
+                    die(f"--drop {q}: no box was given there, or it is the only one")
+    for name, q in given.items():
+        for i in q:
+            if not i0 <= i < i1:
+                die(f"the box of {name} at {clock(v.pts[min(i, v.n - 1)])} is outside the range")
+    first = min(min(q) for q in given.values())
+    if a.start is None and first > i0:
+        i0 = first  # before its first box it may not even be there
+        print(f"starting at the first box, {clock(v.pts[i0])}. give --start to go back further")
+    for text, to in ((a.hidden, hidden), (a.away, away)):
+        for q in text or []:
+            name, p, r = stretch(v, q)
+            for n in [name] if name else given:
+                if n not in given:
+                    die(f"{q}: no --at box is named {n}")
+                to.setdefault(n, []).append((p, r))
+    for q in a.inside or []:
+        name, p, r = stretch(v, q)
+        thing, _, carrier = (name or "").partition("=")
+        if thing not in given or carrier not in given or thing == carrier:
+            die(f"--in {q}: it is THING=CARRIER@A-B, and both need a box from --at")
+        inside.setdefault(thing, []).append((p, r, carrier))
+    with open(kept, "w") as f:
+        json.dump(dict(given=given, hidden=hidden, away=away, inside=inside, frames=a.frames), f)
+    if (i1 - i0) * v.dt > 180:
+        die("that is over 3 minutes; give --start and --end")
+    try:
+        if a.frames:
+            rows = np.array([int(x) for x in a.frames.split(",") if i0 <= int(x) < i1])
+        elif str(a.every).endswith("f"):
+            rows = np.arange(-(-i0 // int(a.every[:-1])) * int(a.every[:-1]), i1, int(a.every[:-1]))
+        else:
+            rows = np.array([v.at(t) for t in np.arange(v.pts[i0], e - 1e-6, float(a.every))])
+    except ValueError:
+        die("--every takes seconds, or frames such as 30f; --frames takes numbers: 0,30,60")
+    if not len(rows):
+        die("no rows in that range")
+    i1 = min(i1, max(int(rows.max()), *(max(q) for q in given.values())) + 1)
+
+    if any(int(i) not in q for q in given.values() for i in rows if i >= min(q)):
+        out_of_sight = {
+            n: hidden.get(n, []) + away.get(n, []) + [q[:2] for q in inside.get(n, [])] for n in given
+        }
+        whole = several(v, given, i0, i1, out_of_sight, rows if len(rows) < 400 else ())
+    else:  # every row has its box: nothing to search
+        whole = {
+            n: (np.array([q[i] for i in sorted(q)]), np.ones(len(q)), np.array(sorted(q)))
+            for n, q in given.items()
+        }
+    out = {}
+    for name, (path, sure, ids) in whole.items():
+        box = np.stack([np.interp(rows, ids, path[:, c]) for c in range(4)], 1)
+        q = sure[np.abs(ids[None] - rows[:, None]).argmin(1)]
+        there = rows >= min(given[name])
+        for p, r in away.get(name, []):
+            there &= ~((v.pts[rows] >= p) & (v.pts[rows] <= r))
+        for k, i in enumerate(rows):
+            if int(i) in given[name]:
+                box[k], q[k], there[k] = given[name][int(i)], 1.0, True
+        out[name] = box, q, there
+    for name, q in inside.items():
+        for p, r, carrier in q:
+            on = (v.pts[rows] >= p) & (v.pts[rows] <= r)
+            on &= [int(i) not in given[name] for i in rows]
+            b = carried(v, given[name], whole[name], whole[carrier], p, r, rows[on])
+            if b is not None:
+                out[name][0][on], out[name][1][on], out[name][2][on] = b, 0, True
+
+    for name, (path, sure, ids) in whole.items():
+        on = ids >= min(given[name])
+        for p, r in away.get(name, []):
+            on &= ~((v.pts[ids] >= p) & (v.pts[ids] <= r))
+        ids, sure = ids[on], sure[on]
+        told = np.zeros(len(ids), bool)  # what is already known to be hidden needs no look
+        for p, r, *_ in hidden.get(name, []) + inside.get(name, []):
+            told |= (v.pts[ids] >= p - 0.2) & (v.pts[ids] <= r + 0.2)
+        n = len(given[name])
+        print(
+            f"{name}: from {n} given box{'es' * (n > 1)}, seen in {(sure > 0).mean() * 100:.0f}% of the frames, "
+            f"middle sureness {np.median(sure[sure > 0]) if (sure > 0).any() else 0:.2f} of 1"
+        )
+        low = (sure < 0.6) & ~told
+        weak = []
+        k = 0
+        while k < len(sure):
+            if low[k]:
+                p = k
+                while k < len(sure) and low[k]:
+                    k += 1
+                if k - p >= 3:
+                    word = "hidden" if (sure[p:k] == 0).mean() > 0.5 else "unsure"
+                    weak.append(f"{clock(v.pts[ids[p]])}-{clock(v.pts[ids[k - 1]])} {word}")
+            else:
+                k += 1
+        if weak:
+            print("  look here and give a box with --at if it is wrong: " + ", ".join(weak[:12]))
+    print("     time  frame      x      y      w      h  sure (0 = hidden, likely place)  name")
+    lines = [
+        f"{clock(v.pts[i]):>9} {i:>6} " + " ".join(f"{x:6.0f}" for x in box[k]) + f"  {q[k]:.2f}  {name}"
+        for k, i in enumerate(rows)
+        for name, (box, q, there) in out.items()
+        if there[k]
+    ]
+    print("\n".join(lines[:60]))
+    if len(lines) > 60:
+        print(f"... {len(lines) - 60} more rows; --json keeps them all")
+    if a.json:
+        J = {
+            name: {str(int(i)): [round(float(x), 1) for x in box[k]] for k, i in enumerate(rows) if there[k]}
+            for name, (box, q, there) in out.items()
+        }
+        with open(a.json, "w") as f:
+            json.dump(J["it"] if list(J) == ["it"] else J, f)
+        print(f"wrote {len(lines)} boxes, by {'name and ' * (list(J) != ['it'])}frame number, to {a.json}")
+    draw_boxes(v, a, d, rows, out, "follow")
+
+
+def carried(v, given, thing, carrier, start, end, rows):
+    """boxes of a thing out of sight inside or under another one that moves: it keeps its place in it. the place is known
+    from where it was last seen when it was covered, where it came out, and any box given in between"""
+    P, _, pi = carrier
+    at = lambda i: np.array([np.interp(i, pi, P[:, c]) for c in range(4)]).T
+    T, sure, ti = thing
+    when = v.pts[ti]
+    before = np.where((when < start) & (ti >= min(given)) & (sure > 0))[0]
+    after = np.where((when > end) & (ti <= max(given)) & (sure > 0))[0]
+    known = {i: b for i, b in given.items() if start <= v.pts[i] <= end}
+    if len(before):
+        known.setdefault(v.at(start + 1e-3), T[before[-1]])
+    if len(after):
+        known.setdefault(v.at(end - 1e-3), T[after[0]])
+    # where it lies in the carrier, counted in sizes of the carrier: its middle, then its size
+    rel = {}
+    for i, q in known.items():
+        q, c = np.array(q, float), at(i)
+        z = np.r_[(q[:2] + q[2:] / 2 - c[:2] - c[2:] / 2) / c[2:], q[2:] / c[2:]]
+        if i in given or np.abs(z[:2]).max() < 0.75:  # further out: the carrier was off it already
+            rel[i] = z
+    if not rel:
+        if not known:
+            return None
+        q = np.median([np.array(b[2:], float) for b in known.values()], 0)
+        c = np.median(at(rows)[:, 2:], 0)
+        rel = {0: np.r_[0, 0.5 - q[1] / c[1] / 2, q / c]}  # on the ground in the middle of it
+    keys = sorted(rel)
+    rel = np.stack([np.interp(rows, keys, [rel[i][k] for i in keys]) for k in range(4)], 1)
+    c = at(rows)
+    size = rel[:, 2:] * c[:, 2:]
+    return np.c_[c[:, :2] + c[:, 2:] / 2 + rel[:, :2] * c[:, 2:] - size / 2, size]
+
+
+HUES = ((255, 225, 60), (90, 220, 255), (255, 120, 220), (130, 255, 120), (255, 160, 60), (190, 160, 255))
+
+
+def windows(v, rows, out):
+    """the part of each row's picture that is worth showing: one part for all when the things stay in one area, else a
+    window that goes along with them, always of one size"""
+    ends = {}
+    for box, _, there in out.values():
+        for k in np.where(there)[0]:
+            x, y, w, h = box[k]
+            q = ends.get(k, (1e9, 1e9, -1e9, -1e9))
+            ends[k] = (min(q[0], x), min(q[1], y), max(q[2], x + w), max(q[3], y + h))
+    E = np.array(list(ends.values()))
+    side = np.median(np.concatenate([box[there][:, 2:].max(1) for box, _, there in out.values()]))
+    room = lambda lo, hi: np.minimum([v.W, v.H], (hi - lo) + 2 * max(24, 0.7 * side)).astype(int)
+    lo, hi = E[:, :2].min(0), E[:, 2:].max(0)
+    one, each = room(lo, hi), room(0, (E[:, 2:] - E[:, :2]).max(0))
+    # not taller than wide, which wastes the sheet, and wide enough to see what is around a small thing
+    each[0] = max(each[0], min(v.W, each[1]), 0.3 * max(v.W, v.H))
+    each[1] = max(each[1], min(v.H, 0.7 * each[0]))
+    moving = np.prod(each) < 0.45 * np.prod(one)
+    w, h = (int(q) for q in (each if moving else one))
+    crops, last = [], (lo + hi) / 2
+    for k in range(len(rows)):
+        if moving and k in ends:
+            last = (np.array(ends[k][:2]) + ends[k][2:]) / 2
+        x, y = np.clip(last - [w / 2, h / 2], 0, [v.W - w, v.H - h]).astype(int)
+        crops.append((int(x), int(y), w, h))
+    return crops
+
+
+def draw_boxes(v, a, d, rows, out, word):
+    """sheets of the rows, cut to where the things are, each box in its thing's colour, dashed where it is a guess"""
+    crops = windows(v, rows, out)
+    w, h = crops[0][2:]
+    most = 48
+    show = np.arange(len(rows))
+    if len(rows) > most:
+        show = np.linspace(0, len(rows) - 1, most).round().astype(int)
+        print(f"the pictures show {most} of the {len(rows)} rows")
+    print(
+        "a colour for each name, dashed: unsure or hidden. check that each box sits on the right thing in every tile"
+    )
+    if len(set(crops)) > 1:
+        print("each tile shows only the part around the things, so its middle moves with them")
+    per = -(-len(show) // -(-len(show) // 24))
+    c, r, tw, th, _ = layout(per, w, h, a.budget)
+    for p in range(0, len(show), per):
+        tiles, where = [], []
+        part = show[p : p + per]
+        pics = dict(v.grab([int(rows[k]) for k in part], v.W, v.H))
+        for k in part:
+            i, (x0, y0, w, h) = int(rows[k]), crops[k]
+            im = Image.fromarray(pics[i][y0 : y0 + h, x0 : x0 + w])
+            im = im.resize((tw, th), Image.LANCZOS if tw > w else Image.BOX)
+            g = ImageDraw.Draw(im)
+            for (name, (box, q, there)), col in zip(out.items(), HUES * 9):
+                if there[k]:
+                    bx, by, bw, bh = (box[k] - [x0, y0, 0, 0]) * ([tw / w, th / h] * 2)
+                    frame_box(g, (bx, by, bx + bw, by + bh), col, q[k] < 0.6)
+                    if len(out) > 1:
+                        g.text((bx + 2, by - 14 if by > 14 else by + 2), name, font=font(12), fill=col)
+            tiles.append((f"{clock(v.pts[i])} f{i}", im, None))
+            where += places([i], c, tw, th, crops[k], (v.W, v.H))
+        for n, t in enumerate(where):
+            t["tile"][:2] = places([0] * (n + 1), c, tw, th, None, (1, 1))[n]["tile"][:2]
+        name = f"{word}_f{rows[part[0]]}-{rows[part[-1]]}_{len(out)}.png"
+        report_image(*save(sheet(tiles, c, tw, th), d, name, where))
+
+
+def frame_box(g, b, col, dashed):
+    if not dashed:
+        g.rectangle(
+            (b[0] - 1, b[1] - 1, b[2] + 1, b[3] + 1), outline=(0, 0, 0), width=4
+        )  # shows on any colour
+        return g.rectangle(b, outline=col, width=2)
+    x0, y0, x1, y1 = b
+    for p in np.arange(x0, x1, 10):
+        for y in (y0, y1):
+            g.line((p, y, min(p + 5, x1), y), fill=col, width=2)
+    for p in np.arange(y0, y1, 10):
+        for x in (x0, x1):
+            g.line((x, p, x, min(p + 5, y1)), fill=col, width=2)
 
 
 def pen_line(path, t, label, W, s):

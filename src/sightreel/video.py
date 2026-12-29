@@ -26,11 +26,15 @@ class Video:
             if s["codec_type"] == "video" and not s.get("disposition", {}).get("attached_pic")
         ]
         self.audio = next((s for s in j["streams"] if s["codec_type"] == "audio"), None)
+        self.size = os.path.getsize(self.path)
+        st = os.stat(self.path)
+        self.key = hashlib.sha1(f"{self.path}{st.st_mtime_ns}{st.st_size}".encode()).hexdigest()[:8]
         if not vs:
-            die(
-                "no video stream in this file"
-                + (" (it has audio: use the audio and speech commands)" if self.audio else "")
-            )
+            if not self.audio:
+                die("no picture and no sound in this file")
+            self.vs, self.W, self.H, self.n, self.pts = None, 0, 0, 0, np.zeros(0)
+            self.dur = float(j["format"].get("duration") or self.audio.get("duration") or 0) or 1e9
+            return
         s = self.vs = vs[0]
         self.sidx = s["index"]
         self.W, self.H = int(s["width"]), int(s["height"])
@@ -76,9 +80,6 @@ class Video:
         self.dt = float(np.median(gap))
         self.fps = 1 / self.dt if self.dt > 0 else 30.0
         self.vfr = bool(self.n > 2 and (gap.max() - gap.min()) > 0.25 * self.dt)
-        self.size = os.path.getsize(self.path)
-        st = os.stat(self.path)
-        self.key = hashlib.sha1(f"{self.path}{st.st_mtime_ns}{st.st_size}".encode()).hexdigest()[:8]
 
     def outdir(self, out=None):
         d = out or os.path.join(
@@ -107,10 +108,12 @@ class Video:
         )
         return ",".join(f)
 
-    def stream(self, i0, i1, w, h, crop=None):
-        """yield (index, rgb array) for every source frame i0..i1-1"""
+    def stream(self, i0, i1, w, h, crop=None, step=1, deep=False):
+        """yield (index, rgb array) for source frames i0..i1-1, every one or every step-th. deep: 16 bits a colour"""
         cmd = ["ffmpeg", "-v", "error", "-nostdin"]
         vf = self._vf(w, h, crop)
+        if step > 1:
+            vf = f"select=not(mod(n\\,{step}))," + vf
         if i0 > 0 and self.badseek:  # these containers can't jump exactly, so count frames from the start
             vf = f"trim=start_frame={i0}," + vf
         elif i0 > 0:
@@ -125,21 +128,22 @@ class Video:
             "-fps_mode",
             "passthrough",
             "-frames:v",
-            str(i1 - i0),
+            str(-(-(i1 - i0) // step)),
             "-f",
             "rawvideo",
             "-pix_fmt",
-            "rgb24",
+            "rgb48le" if deep else "rgb24",
             "-",
         ]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        nb, i = w * h * 3, i0
+        kind = np.dtype("<u2") if deep else np.dtype(np.uint8)
+        nb, i = w * h * 3 * kind.itemsize, i0
         while i < i1:
             b = p.stdout.read(nb)
             if len(b) < nb:
                 break
-            yield i, np.frombuffer(b, np.uint8).reshape(h, w, 3)
-            i += 1
+            yield i, np.frombuffer(b, kind).reshape(h, w, 3)
+            i += step
         p.stdout.close()
         err = p.stderr.read().decode(errors="replace")
         p.wait()

@@ -8,6 +8,7 @@ import subprocess
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .names import RATE, named, scores
 from .util import clock, die, font
 
 SR, HOP, NFFT = 22050, 256, 1024
@@ -16,13 +17,16 @@ NOTES = "C C# D D# E F F# G G# A A# B".split()
 MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "silero_vad_16k_sequence.onnx")
 
 
-def load(path, sr=SR):
+def load(path, sr=SR, part=None):
+    """the sound as mono floats. part = (start, end, length of the file) decodes only that stretch of a long file; the rest
+    stays silent, so that every time keeps its place"""
     p = subprocess.run(
         [
             "ffmpeg",
             "-v",
             "error",
             "-nostdin",
+            *(["-ss", f"{part[0]:.4f}", "-t", f"{part[1] - part[0]:.4f}"] if part else []),
             "-i",
             path,
             "-map",
@@ -40,8 +44,14 @@ def load(path, sr=SR):
         capture_output=True,
     )
     if p.returncode or not p.stdout:
-        die("no readable audio track in this file")
-    return np.frombuffer(p.stdout, np.float32)
+        die("no readable audio track in this file" + (" at that time" if part else ""))
+    x = np.frombuffer(p.stdout, np.float32)
+    if not part:
+        return x
+    a = round(part[0] * sr)
+    out = np.zeros(max(round(part[2] * sr), a + len(x)), np.float32)
+    out[a : a + len(x)] = x
+    return out
 
 
 def lufs(path):
@@ -67,12 +77,14 @@ def lufs(path):
     return f("I"), f("LRA"), f("Peak")
 
 
-def spectrogram(x):
+def spectrogram(x, first=0, last=None):
+    """magnitudes for every hop, or only for hops first to last and zeros elsewhere"""
     x = np.pad(x, NFFT // 2)
     k = 1 + (len(x) - NFFT) // HOP
     win = np.hanning(NFFT).astype(np.float32)
-    out = np.empty((k, NFFT // 2 + 1), np.float32)
-    for a in range(0, k, 4000):
+    out = np.zeros((k, NFFT // 2 + 1), np.float32)
+    k = min(k, last or k)
+    for a in range(first, k, 4000):
         b = min(k, a + 4000)
         ix = np.arange(NFFT)[None] + HOP * np.arange(a, b)[:, None]
         out[a:b] = np.abs(np.fft.rfft(x[ix] * win, axis=1))
@@ -103,17 +115,22 @@ def rms_db(x, sr=SR, hop=HOP, win=1024):
     return 10 * np.log10((c[b] - c[a]) / np.maximum(b - a, 1) + 1e-10)
 
 
-def speech_spans(path):
-    """speech spans from the bundled Silero model; None when onnxruntime is missing"""
+def speech_spans(path, part=None):
+    """speech spans from the bundled Silero model; None when onnxruntime is missing. part as in load"""
     try:
         import onnxruntime as ort
     except ImportError:
         return None
-    x = load(path, 16000)
+    x = load(path, 16000, part)
+    t0 = 0.0
+    if part:
+        t0 = int(part[0] * 16000) / 16000
+        x = x[int(part[0] * 16000) : round(part[1] * 16000)]
     n = math.ceil(len(x) / 512)
     p = np.pad(x, (64, n * 512 - len(x)))
     fr = np.lib.stride_tricks.sliding_window_view(p, 576)[::512][:n].astype(np.float32)
     o = ort.SessionOptions()
+    o.intra_op_num_threads = 1  # small nets: more threads only wait for each other on a busy machine
     o.log_severity_level = 3
     s = ort.InferenceSession(MODEL, o, providers=["CPUExecutionProvider"])
     z = np.zeros((1, 1, 128), np.float32)
@@ -131,7 +148,7 @@ def speech_spans(path):
                 on = False
     if on:
         out.append([st, last + 0.032])
-    return [[max(0, a - 0.04), b + 0.04] for a, b in out if b - a > 0.1]
+    return [[max(0, t0 + a - 0.04), t0 + b + 0.04] for a, b in out if b - a > 0.1]
 
 
 def pitch(x, spans):
@@ -169,17 +186,105 @@ def note(f):
     return f"{NOTES[k % 12]}{k // 12 - 1}"
 
 
+def apart(db, p, q):
+    """cut p..q where the loudness falls 25 dB between two peaks at least 0.4 s apart: two sounds, not one"""
+    y, w = db[p:q], int(0.4 * HOPS_PER_SECOND)
+    if len(y) < w:
+        return [[p, q]]
+    before, after = np.maximum.accumulate(y), np.maximum.accumulate(y[::-1])[::-1]
+    k = int((np.minimum(before, after) - y).argmax())
+    far = (k + int(y[k:].argmax())) - int(y[: k + 1].argmax()) >= w
+    if min(before[k], after[k]) - y[k] < 25 or not far:
+        return [[p, q]]
+    top = k + int(y[k:].argmax())
+    k += int(np.flatnonzero(y[k : top + 1] <= y[k] + 4)[-1])  # just before the second one starts
+    return apart(db, p, p + k) + apart(db, p + k, q)
+
+
 class Sound:
-    def __init__(self, path):
-        self.path = path
-        self.x = load(path)
+    def __init__(self, path, part=None):
+        """part = (start, end, length of the file): only that stretch of a long file is looked at"""
+        self.path, self.part = path, part
+        self.x = load(path, SR, part)
         self.dur = len(self.x) / SR
-        self.S = spectrogram(self.x)
+        lo, hi = (int(q * HOPS_PER_SECOND) for q in part[:2]) if part else (0, None)
         self.M, self.mf = mel_bank()
-        self.mel = 20 * np.log10(self.S @ self.M.T + 1e-4)
+        self.S = spectrogram(self.x, lo, hi)
+        self.mel = np.full((len(self.S), len(self.mf)), -80, np.float32)
+        self.mel[lo:hi] = 20 * np.log10(self.S[lo:hi] @ self.M.T + 1e-4)
         self.db = rms_db(self.x)
-        self.speech = speech_spans(path)
+        self.usual = float(np.percentile(self.db[lo:hi], 95))
+        self.speech = speech_spans(path, part)
         self.onsets = self._onsets()
+
+    def like(self, a, b, top=12, low=0.3):
+        """[(name, best score, spans)] of what is heard between a and b. None without onnxruntime"""
+        i = max(0, a - 1)
+        sc, labels = scores(load(self.path, RATE, self.part)[int(i * RATE) : int((b + 1) * RATE)])
+        if sc is None:
+            return None
+        return [
+            (n, p, [(c + i, d + i) for c, d in sp]) for n, p, sp in named(sc, labels, a - i, b - i, top, low)
+        ]
+
+    def events(self, a, b, most=24):
+        """stretches of sound that stand out: from the quiet within 8 s, and shorter ones on top of long ones"""
+        smooth = lambda y: np.convolve(np.pad(y, 2, mode="edge"), np.ones(5) / 5, "valid")
+        f, db, rows = np.fft.rfftfreq(NFFT, 1 / SR), smooth(self.db), []
+        for lo, hi in zip((80, 300, 1000, 3000), (300, 1000, 3000, 10000)):
+            q = self.S[:, (f >= lo) & (f < hi)]  # band by band: a low hum must not hide a faint click
+            rows.append(smooth(10 * np.log10(np.einsum("ij,ij->i", q, q) / NFFT**2 * 5.3 + 1e-10)))
+        rows = [r[: len(db)] for r in [db, *rows]]
+        out = []
+        for reach in (8, 1.5):
+            for s, e, top, up in self._above(rows, reach):
+                s, e = max(a, s), min(b, e)
+                if e - s < 0.04:
+                    continue
+                over = [o for o in out if o["a"] < e and o["b"] > s]
+                if not over:
+                    out.append(dict(a=s, b=e, db=top, up=up))
+                elif all(o["b"] - o["a"] > max(2.5, 1.7 * (e - s)) for o in over) and self._rises(
+                    db, s, e, over[0]
+                ):
+                    out.append(dict(a=s, b=e, db=top, up=up))
+        best = sorted(out, key=lambda o: -(o["up"] + 4 * min(2.0, o["b"] - o["a"])))[:most]
+        return sorted(best, key=lambda o: o["a"])
+
+    def _rises(self, db, s, e, o):
+        """is s..e a sound of its own inside the longer sound o, not just the start or the end of it"""
+        k = lambda t: int(t * HOPS_PER_SECOND)
+        before = db[max(k(o["a"]), k(s - 0.6)) : k(s - 0.05)]
+        return s - o["a"] > 0.3 and len(before) > 8 and db[k(s) : k(e) + 1].max() > np.median(before) + 9
+
+    def _above(self, rows, reach):
+        """[(start, end, loudest dB, dB over the quiet)] where the loudness of all or of one band rises clearly
+        over its quiet within reach seconds, until it is back"""
+        r, over, up, clear = int(reach * HOPS_PER_SECOND), 0, 0, False
+        for k, y in enumerate(rows):
+            low = np.pad(y, r, mode="reflect" if len(y) > 1 else "edge")
+            calm = np.percentile(np.lib.stride_tricks.sliding_window_view(low, 2 * r + 1)[::8, ::4], 15, 1)
+            calm = np.maximum(np.pad(calm.repeat(8), (0, 8), mode="edge")[: len(y)], -75 if k == 0 else -82)
+            up = np.maximum(up, y - calm)
+            w = int(0.6 * HOPS_PER_SECOND)  # right beside a loud sound, what is 42 dB weaker is its tail
+            loud = np.lib.stride_tricks.sliding_window_view(np.pad(y, w, mode="edge"), 2 * w + 1).max(1)
+            calm = np.maximum(calm, loud - 42)
+            clear |= y - calm > (7 if k == 0 else 10)  # one band alone wavers more
+            over = np.maximum(over, y - calm - (0 if k == 0 else 1.5))
+        t = np.flatnonzero(np.diff(np.concatenate([[0], (over > 5.5).view(np.int8), [0]])))
+        sp, sure = [], np.cumsum(np.concatenate([[0], clear]))
+        for p, q in zip(t[::2], t[1::2]):
+            if sure[q] == sure[p]:  # never clearly over the quiet
+                continue
+            if sp and (p - sp[-1][1]) / HOPS_PER_SECOND < 0.22:
+                sp[-1][1] = q
+            else:
+                sp.append([p, q])
+        sp = [z for p, q in sp for z in apart(rows[0], p, q)]
+        return [
+            (p / HOPS_PER_SECOND, q / HOPS_PER_SECOND, float(self.db[p:q].max()), float(up[p:q].max()))
+            for p, q in sp
+        ]
 
     def in_speech(self, t):
         return any(a - 0.03 <= t <= b for a, b in self.speech or [])
@@ -200,12 +305,12 @@ class Sound:
         W = np.lib.stride_tricks.sliding_window_view(p, 2 * r + 1)
         thr = np.median(W, 1) + 1.0 * W.std(1) + 1.6
         out, g = [], int(0.05 * SR / HOP)
-        E = self.S**2
         f = np.fft.rfftfreq(NFFT, 1 / SR)
         for i in range(1, len(fx) - 1):
             if fx[i] < thr[i] or fx[i] < fx[max(0, i - g) : i + g + 1].max():
                 continue
-            post, pre = E[i : i + 6].mean(0), E[max(0, i - 8) : max(1, i - 2)].mean(0)
+            post = (self.S[i : i + 6] ** 2).mean(0)
+            pre = (self.S[max(0, i - 8) : max(1, i - 2)] ** 2).mean(0)
             new = np.maximum(post - pre, 0)
             tot = new.sum() + 1e-9
             low, high = new[f < 160].sum() / tot, new[f > 4000].sum() / tot
@@ -245,6 +350,7 @@ class Sound:
                     hz=float(pk),
                     s=float(fx[i]),
                     jump=float(jump),
+                    top=float(top),
                     kind=kind,
                     dur=(j - i) * HOP / SR,
                     speech=self.in_speech(i * HOP / SR),
@@ -254,8 +360,7 @@ class Sound:
         return out
 
     def silences(self, a, b, mind=0.12):
-        ref = np.percentile(self.db, 95)
-        thr = max(-60, min(-42, ref - 32))
+        thr = max(-60, min(-42, self.usual - 32))
         q = self.db < thr
         out, k, n = [], int(a * SR / HOP), min(len(q), int(b * SR / HOP))
         while k < n:
@@ -362,7 +467,7 @@ class Sound:
             d.line((x, 16, x, 21), fill=(255, 225, 90))
             d.text(
                 (x, 8),
-                f"{t:.2f}".rstrip("0").rstrip(".") if t < 60 else clock(t)[:-4],
+                f"{t:.2f}".rstrip("0").rstrip(".") if t < 60 else clock(t)[: -4 if st >= 1 else -2],
                 font=f,
                 fill=(255, 225, 90),
                 anchor="mm",

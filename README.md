@@ -151,12 +151,19 @@ Three rules hold everywhere:
 | **Look** | `overview` | frames, cuts, stalls, sudden changes and sound in one picture. Start here |
 | | `read` | frames from any moment, at any rate, cropped as tight as you like |
 | | `changes` | every frame against the one before: cuts, flashes, blips, stalls, fades |
+| | `stills`, `compare` | one sharp frame for every settled moment; what moved or left between two moments |
+| | `index` | a long video on a few sheets: scenes, speech, sounds, things shown for a moment |
+| | `edges` | close frames around the start and end of one action |
 | **Follow** | `timeline` | the picture above |
 | | `motion` | what moves where and how fast, with the camera's own movement taken out |
 | | `track` | the path, speed, stops and jumps of one thing |
-| | `pen` | what a hidden pen tip wrote, from two spots on the pen |
+| | `follow` | boxes of several named things over a whole clip, also of one hidden under another |
+| | `order`, `layers` | where a card, cup or tile ends up after a shuffle. Tested on drawn clips only |
+| | `match`, `light` | which video lights a wall (tested on simulated clips only), where a clip comes from in a longer one, when lamps blink |
+| | `pen` | what a hidden pen tip wrote, from the part of the pen that shows |
 | | `turns`, `count` | how often a wheel turns and which way, how often a lamp blinks |
-| **Listen** | `audio` | loudness, spectrogram, hits by type, silences, voice pitch, tempo |
+| **Listen** | `audio` | every sound with its times and likely names, counts and rhythm of hits, spectrogram, silences, voice pitch, tempo |
+| | `hear` | what a sound measures: drop height, how full a glass is, engine speed, speed of a passing car, echo. Mostly tested on made-up sounds |
 | | `sync` | how many milliseconds the sound is early or late |
 | | `speech` | speech to text, or the times of words you already know |
 | **Judge** | `check` | leads on more than 20 kinds of fault in picture and sound, strongest first |
@@ -219,7 +226,8 @@ pen clip, whose footage is credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTI
 
 ## License
 
-[MIT](LICENSE). It includes the [Silero VAD](https://github.com/snakers4/silero-vad) model, also MIT. See
+[MIT](LICENSE). It includes the [Silero VAD](https://github.com/snakers4/silero-vad) model, also MIT, and Google's
+YAMNet, under Apache 2.0. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 sightreel is an independent project. It is not made or endorsed by Anthropic.

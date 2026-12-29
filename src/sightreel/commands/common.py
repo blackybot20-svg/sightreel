@@ -6,10 +6,20 @@ import os
 import numpy as np
 
 from ..audio import HOPS_PER_SECOND, NFFT, SR, Sound, pitch
+from ..heard import alike, rhythm
+from ..names import best_names, fits, known
+from ..sound_words import match
 from ..util import clock, die, parse_time
 
 
 def time_range(v, a):
+    if getattr(a, "scene", None):
+        from ..scenes import scene_span
+
+        try:
+            return scene_span(v, a.scene)
+        except ValueError as e:
+            die(f"--scene is a scene number of `index`, 12 or 12-14 ({e})")
     s = parse_time(a.start) if a.start is not None else 0.0
     e = parse_time(a.end) if a.end is not None else v.dur
     if s >= v.dur:
@@ -24,14 +34,20 @@ def report_image(p, tok):
     print(f"IMAGE {p}  (~{tok} tokens)")
 
 
-def sound(v):
+def sound(v, a=None, b=None):
+    """the whole track, or in a long file the stretch from a to b and a little around it"""
     if not v.audio:
         return None
-    return Sound(v.path)
+    if a is None or v.dur < 120 or b - a > 0.5 * v.dur or v.dur > 1e8:
+        return Sound(v.path)
+    return Sound(v.path, (max(0.0, a - 3), min(v.dur, b + 3), v.dur))
 
 
 def info(v):
     a = v.audio
+    if not v.n:
+        print(f"{os.path.basename(v.path)}: {v.dur:.3f} s, sound only, {v.size / 1e6:.1f} MB")
+        return print(f"audio: {a['codec_name']} {a['sample_rate']} Hz, {a['channels']} ch")
     print(
         f"{os.path.basename(v.path)}: {v.dur:.3f} s, {v.W}x{v.H}{' (rotated ' + str(v.rot) + ')' if v.rot else ''}, {v.fps:.3f} fps"
         f"{' VARIABLE' if v.vfr else ''}, {v.n} frames, {v.vs['codec_name']}{', HDR (tone-mapped here)' if v.hdr else ''}, {v.size / 1e6:.1f} MB"
@@ -90,8 +106,22 @@ def print_sound(S, a, b, brief=False):
             f"speech: {len(sp)} spans, {sum(q - p for p, q in sp):.1f} s"
             + (": " + ", ".join(f"{clock(p)}-{clock(q)}" for p, q in sp[:30]) if sp else "")
         )
+    got = S.like(a, b, 6 if brief else 14, 0.45 if brief else 0.3)
+    if got is not None:
+        if got:
+            print(
+                "sounds like (a network's guess, sureness of 1; check it against the picture): "
+                + "; ".join(
+                    f"{n} {p:.2f} at "
+                    + ", ".join(f"{clock(x)}-{clock(y)}" for x, y in sp[:4])
+                    + (f" and {len(sp) - 4} more" if len(sp) > 4 else "")
+                    for n, p, sp in got
+                )
+            )
+        else:
+            print("sounds like: nothing the network knows stands out")
     hits = [o for o in S.onsets if a <= o["t"] < b]
-    non = [o for o in hits if not o["speech"] or (o["low"] > 0.55 and o["jump"] > 6)]
+    non = [o for o in hits if o["jump"] >= 3 and not o["speech"] or (o["low"] > 0.55 and o["jump"] > 6)]
     n = 10 if brief else 40
     big = sorted(sorted(non, key=lambda o: -(o["s"] + o["jump"] * 0.3))[:n], key=lambda o: o["t"])
     if big:
@@ -152,3 +182,129 @@ def print_sound(S, a, b, brief=False):
     cl = int((np.abs(x) > 0.995).sum())
     if cl > 20:
         print(f"clipping: {cl} samples at full scale")
+
+
+def print_heard(ev, S, a, b, most):
+    """one line per sound: when, how loud, how it is built, what it resembles"""
+    if not ev:
+        return print("no single sound stands out from the background here")
+    print(
+        "sounds one by one, each louder than what is around it. 'names' are guesses, best fit first, each with the network's sureness of 1; under 0.3 trust only the family. energy = share under 250 Hz / 250-1000 / 1000-4000 / above:"
+    )
+    top = {o["n"]: best_names(o["scores"]) if o["scores"] is not None else [] for o in ev}
+    alone = lambda o: o["hits"] < 2 and o["stop"] - o["start"] < 0.6
+    twin = lambda o, q: (
+        alone(o)
+        and alone(q)
+        and abs(o["db"] - q["db"]) < 8
+        and {n for n, _ in top[o["n"]][:2]} & {n for n, _ in top[q["n"]][:2]}
+    )
+    first, again = {}, {}
+    for o, q in zip(ev, ev[1:]):  # a row of the same sound over and over takes one line
+        if twin(o, q):
+            first[q["n"]] = first.get(o["n"], o["n"])
+            again.setdefault(first[q["n"]], []).append(q)
+    shut = {q["n"] for r in again.values() if len(r) > 2 for q in r}
+    for o in ev:
+        if o["n"] in shut:
+            continue
+        low, lomid, himid, high = o["bands"]
+        n, dur = o["hits"], o["stop"] - o["start"]
+        how = f"{dur:.2f} s" if dur >= 0.1 else f"{dur * 1000:.0f} ms"
+        if n >= 2:
+            how += f", {n} hits" + (f", even, {1 / o['gap']:.1f} a second" if o["even"] else "")
+        tone = ""
+        if o["voiced"] > 0.4 and o["pitch"]:
+            tone = f", pitch {o['pitch']:.0f} Hz" + (
+                f" sliding over {o['glide']:.0f} semitones" if o["glide"] > 3 else ""
+            )
+        elif o["tonal"] > 0.45 and o["peaks"]:
+            tone = ", rings at " + "+".join(f"{f:.0f}" for f, _ in o["peaks"][:3]) + " Hz"
+        if len(o["lines"]) >= 2:
+            tone += ", level lines at " + "+".join(f"{f:.0f}" for f in o["lines"][:6]) + " Hz"
+        if o["speech"] > 0.4:
+            tone += ", speech"
+        names = top[o["n"]]
+        print(
+            f"  #{o['n']} {clock(o['start'])}-{clock(o['stop'])} ({how}) {o['db']:.0f} dB, {o['up']:.0f} over the background | {o['family']} | "
+            f"energy {low * 100:.0f}/{lomid * 100:.0f}/{himid * 100:.0f}/{high * 100:.0f}%{tone} | "
+            + ("names: " + ", ".join(f"{q} {p:.2f}" for q, p in names) if names else "no name fits")
+        )
+        if o["parts"] and len(o["parts"]) > 1:
+            print(
+                "      it changes: "
+                + "; ".join(
+                    f"{clock(p)}-{clock(q)} "
+                    + (", ".join(f"{m} {z:.2f}" for m, z in best_names(v, 3)) or "nothing clear")
+                    for p, q, v in o["parts"]
+                )
+            )
+        if len(again.get(o["n"], [])) > 2:
+            r = again[o["n"]]
+            print(
+                f"      the same again (#{r[0]['n']}-#{r[-1]['n']}): "
+                + ", ".join(f"{clock(q['start'])} {q['db']:.0f} dB" for q in r)
+            )
+    if len(ev) >= most - 2:
+        print(f"these are the {most} strongest; for more give a shorter --start/--end or a higher --most")
+    for t in alike(S, a, b)[:6]:
+        print(
+            f"{len(t)} hits that sound alike: "
+            + ", ".join(clock(x) for x in t[:30])
+            + (" ..." if len(t) > 30 else "")
+            + f". {rhythm(t)}"
+        )
+
+
+def print_among(ev, S, text):
+    """which of the given options fits each sound, and where each option fits best"""
+    if not ev or ev[0]["parts"] is None:
+        return print(
+            "--among needs onnxruntime" if ev else "no sound stands out here, so nothing to choose from"
+        )
+    labels = known()
+    opts = [o.strip() for o in text.split(";" if ";" in text else ",") if o.strip()]
+    sets = {o: match(o, labels) for o in opts}
+    for o, ix in sets.items():
+        print(
+            f"option {o.split('=')[0]!r} = "
+            + (
+                ", ".join(labels[i] for i in ix[:12]) + (" ..." if len(ix) > 12 else "")
+                if ix
+                else "NO name of the network fits. say which with option=Name+Name"
+            )
+        )
+    use = [o for o in opts if sets[o]]
+    if not use:
+        return
+    rows = [(e, p, q, v) for e in ev for p, q, v in e["parts"]]
+    F = np.array([[fits(v, sets[o]) for o in use] for _, _, _, v in rows])
+    print("best options for each sound (fit: 0 = none, 1 = as sure as the network gets on everyday sounds):")
+    dull = []
+    for (e, p, q, v), f in zip(rows, F):
+        k = np.argsort(-f)[:3]
+        if f[k[0]] < 0.25:
+            dull.append(f"#{e['n']} at {clock(p)}")
+            continue
+        ahead = len(k) < 2 or f[k[0]] > 2 * f[k[1]]
+        lead = "unsure"
+        if ahead and f[k[0]] > 0.6:  # ahead of the others says little when the network barely knows the sound
+            lead = "clear" if v[sets[use[k[0]]]].max() >= 0.3 else "ahead of the others, but a weak guess"
+        print(
+            f"  #{e['n']} {clock(p)}-{clock(q)} {e['db']:.0f} dB: "
+            + ", ".join(f"{use[i].split('=')[0]} {f[i]:.2f}" for i in k if f[i] > 0.1 or i == k[0])
+            + f" ({lead})"
+        )
+    if dull:
+        print("  no option fits: " + ", ".join(dull))
+    print("where each option fits best:")
+    for i in np.argsort(-F.max(0)):
+        k = np.argsort(-F[:, i])[:3]
+        print(
+            f"  {use[i].split('=')[0]}: "
+            + ", ".join(
+                f"#{rows[q][0]['n']} at {clock(rows[q][1])} ({F[q, i]:.2f})" for q in k if F[q, i] > 0.1
+            )
+            if F[:, i].max() > 0.1
+            else f"  {use[i].split('=')[0]}: nowhere"
+        )

@@ -5,38 +5,262 @@ import os
 
 import numpy as np
 
-from .util import clock
+from .motion import camera, flow
+from .util import clock, compass
 
 FPS_SCAN_LONG = 320  # long edge of the scan copy, in px
 BLK = 8  # scan block, in scan px
 
 
+def blocks(x, prev):
+    """one frame on the scan grid: (its colour planes, change against prev per block, colour per block, sharpness)"""
+    h, w = x.shape[:2]
+    gh, gw = h // BLK, w // BLK
+    p = x.transpose(2, 0, 1).copy()  # planes side by side: many times faster than colour by colour
+    y = p.sum(0, dtype=np.int16)
+    sharp = (np.abs(y[:, 1:] - y[:, :-1]).mean() + np.abs(y[1:] - y[:-1]).mean()) / 3
+    t = p.reshape(3, gh, BLK, w).sum(2, dtype=np.uint16).reshape(3, gh, gw, BLK).sum(3, dtype=np.uint16)
+    t = (t // BLK**2).astype(np.uint8).transpose(1, 2, 0)
+    if prev is None:
+        return p, np.zeros((gh, gw), np.float16), t, sharp
+    d = np.maximum(p, prev) - np.minimum(p, prev)
+    d = np.maximum(np.maximum(d[0], d[1]), d[2])
+    b = d.reshape(gh, BLK, w).sum(1, dtype=np.uint16).reshape(gh, gw, BLK).sum(2, dtype=np.uint16)
+    return p, (b / BLK**2).astype(np.float16), t, sharp
+
+
 def scan(v):
     """every source frame, compared with the one before it, on a grid. cached."""
-    cache = os.path.join(v.outdir(), "scan3.npz")
+    cache = os.path.join(v.outdir(), "scan4.npz")
     if os.path.exists(cache):
         z = np.load(cache)
-        v.sharp = z["S"]
+        v.sharp, v.path_cam = z["S"], z["C"]
         return z["B"], z["T"]
     s = FPS_SCAN_LONG / max(v.W, v.H)
     w, h = max(BLK, round(v.W * s / BLK) * BLK), max(BLK, round(v.H * s / BLK) * BLK)
-    gw, gh = w // BLK, h // BLK
     B, T, S, prev = [], [], [], None
+    gap = max(
+        1, round(max(0.25, v.dur / 500) / v.dt)
+    )  # four looks a second at the camera, fewer in a long video
+    looks = []
     for i, a in v.stream(0, v.n, w, h):
-        a16 = a.astype(np.int16)
-        y = a16.sum(2)
-        S.append((np.abs(y[:, 1:] - y[:, :-1]).mean() + np.abs(y[1:] - y[:-1]).mean()) / 3)
-        T.append(a.reshape(gh, BLK, gw, BLK, 3).mean((1, 3)).astype(np.uint8))
-        B.append(
-            np.zeros((gh, gw), np.float16)
-            if prev is None
-            else np.abs(a16 - prev).max(2).reshape(gh, BLK, gw, BLK).mean((1, 3)).astype(np.float16)
-        )
-        prev = a16
+        prev, b, t, sharp = blocks(a, prev)
+        B.append(b)
+        T.append(t)
+        S.append(sharp)
+        if i % gap == 0:
+            looks.append((i, a[::2, ::2] @ np.array([0.299, 0.587, 0.114], np.float32)))
     B, T = np.array(B), np.array(T)
     v.sharp = np.array(S, np.float32)
-    np.savez(cache, B=B, T=T, S=v.sharp)
+    v.path_cam = camera_path(looks)
+    np.savez(cache, B=B, T=T, S=v.sharp, C=v.path_cam)
     return B, T
+
+
+def camera_path(looks):
+    """how the background moved, look by look: frame number, x and y in widths of the picture, zoom, turn in degrees, share of
+    the picture that agrees (0 = no telling)"""
+
+    def one(k):
+        (_i, a), (j, b) = looks[k], looks[k + 1]
+        vec, ok, _, _ = flow(a, b, 8, 7)
+        M, share, _ = camera(vec, ok, 8)
+        h, w = a.shape
+        c = np.array([w / 2, h / 2, 1])
+        dx, dy = (M @ c - c[:2]) / w
+        if share < 0.35 or ok.sum() < 12:
+            return j, 0.0, 0.0, 1.0, 0.0, 0.0
+        turn = math.degrees(math.atan2(M[1, 0], M[0, 0]))
+        return j, dx, dy, math.hypot(M[0, 0], M[1, 0]), turn, share * min(1, ok.sum() / 40)
+
+    rows = [one(k) for k in range(len(looks) - 1)]
+    return np.array(rows, np.float64).reshape(-1, 6)
+
+
+def camera_verdict(v, a, b, cuts=()):
+    """one line on whether the camera holds still, shakes or travels between two times"""
+    C = v.path_cam
+    t = v.pts[np.clip(C[:, 0].astype(int), 0, v.n - 1)] if len(C) else np.zeros(0)
+    m = (t > a) & (t <= b)
+    C, t = C[m], t[m]
+    if len(C) < 2:
+        return "camera: too short to tell"
+    seen = C[:, 5] > 0
+    for q in cuts:  # a cut is no camera move
+        seen &= ~((t >= q) & (t < q + (t[1] - t[0]) + v.dt))
+    step = np.where(seen[:, None], C[:, 1:5], [0, 0, 1, 0])
+    xy = step[:, :2].cumsum(0) * 100
+    zoom, turn = step[:, 2].cumprod(), step[:, 3].cumsum()
+    span = max(np.ptp(np.r_[0, xy[:, 0]]), np.ptp(np.r_[0, xy[:, 1]]))
+    end = math.hypot(*xy[-1])
+    legs = []  # stretches in which it travels one way
+    k = 0
+    fast = 100 * np.hypot(*step[:, :2].T) / np.maximum(np.diff(np.r_[t[0] - (t[1] - t[0]), t]), 1e-6)
+    while k < len(t):
+        if fast[k] > 6:
+            q = k
+            while k < len(t) and fast[k] > 4:
+                k += 1
+            d = xy[k - 1] - (xy[q - 1] if q else 0)
+            if math.hypot(*d) > 8:
+                # the picture slides one way when the camera turns the other way
+                legs.append(
+                    f"{clock(max(a, t[q] - (t[1] - t[0])))}-{clock(t[k - 1])} {compass(*-d)} {math.hypot(*d):.0f}%"
+                )
+        else:
+            k += 1
+    word = (
+        "holds still"
+        if span < 1.2 and abs(zoom - 1).max() < 0.03 and abs(turn).max() < 1.5
+        else "small shake or drift, as in a hand held still"
+        if span < 5 and abs(zoom - 1).max() < 0.1
+        else "moves a little, more than a hand held still"
+        if span < 9 and abs(zoom - 1).max() < 0.15
+        else "moves"
+    )
+    line = f"camera: {word}. background wanders over {span:.0f}% of the picture width, ends {end:.0f}% from where it began"
+    if abs(zoom - 1).max() > 0.08:
+        line += f", zoom x{zoom.min():.2f} to x{zoom.max():.2f}"
+    if abs(turn).max() > 4:
+        line += f", turns up to {abs(turn).max():.0f} deg"
+    if legs:
+        line += ". it turns or travels: " + ", ".join(legs[:8])
+    if seen.mean() < 0.5:
+        line += f" (only {seen.mean() * 100:.0f}% of the time could be measured: something large covers the background)"
+    return line
+
+
+def quick_scan(v, a, b):
+    """a coarser scan for long videos: about six frames a second, only what `stills` needs. (frame numbers, B, T, sharpness)"""
+    step = max(1, round(1 / 6 / v.dt))
+    i0, i1 = v.at(a), v.at(b - 1e-3) + 1
+    s = FPS_SCAN_LONG / max(v.W, v.H)
+    w, h = max(BLK, round(v.W * s / BLK) * BLK), max(BLK, round(v.H * s / BLK) * BLK)
+    ids, B, T, S, prev = [], [], [], [], None
+    for i, x in v.stream(i0, i1, w, h, step=step):
+        prev, b, t, sharp = blocks(x, prev)
+        B.append(b)
+        T.append(t)
+        S.append(sharp)
+        ids.append(i)
+    return np.array(ids), np.array(B), np.array(T), np.array(S, np.float32)
+
+
+def stills(v, ids, B, T, sharp, most=24, cuts=None):
+    """one sharp frame for every settled moment in a scan: things held up, put down, taken away, and every new scene.
+    cuts: frames where a scene starts, when they are known already.
+    returns [(frame, first frame, last frame of the moment, scene number)] and the frames where a scene starts"""
+    n = len(ids)
+    if n < 4:
+        return [(int(ids[0]), int(ids[0]), int(ids[-1]), 1)], [int(ids[0])]
+    dt = float(np.median(np.diff(v.pts[ids])))
+    B = B.astype(np.float32)
+    whole = (B > 8).mean((1, 2))
+    mean = B.mean((1, 2))
+    r = max(2, round(0.4 / dt))
+    # a new scene: nearly everything changes at once, and the picture is a different one afterwards
+    calm = running_median(mean[:, None], r)[:, 0]
+    far_on = lambda k: float(np.abs(T[min(n - 1, k + r)].astype(np.float32) - T[max(0, k - r)]).mean())
+    mixed = np.zeros(n, bool)  # looks that may lie inside a dissolve
+    if cuts is None:
+        cuts = [
+            k
+            for k in range(1, n)
+            if whole[k] > 0.5
+            and mean[k] > max(9, 3 * calm[k] + 4)
+            and mean[k] >= mean[max(0, k - 2) : k + 3].max()
+        ]
+        cuts = [k for k in cuts if far_on(k) > 14]
+    else:
+        cuts = sorted({min(n - 1, int(np.searchsorted(ids, c))) for c in cuts} - {0})
+        for a, b in zip([0, *cuts], [*cuts, n]):
+            if b - a > 8:
+                mixed[a : a + 3] = a > 0
+                mixed[b - 3 : b] = b < n
+    scene = np.searchsorted(cuts, np.arange(n), "right")
+    top = np.sort(B.reshape(n, -1), 1)
+    act = top[:, -max(4, top.shape[1] // 12) :].mean(1)  # the liveliest twelfth of the picture
+    act[0] = act[1]
+    for k in cuts:
+        act[k] = act[min(n - 1, k + 1)]
+    r = max(1, round(0.12 / dt))
+    s = np.convolve(np.pad(act, r, mode="edge"), np.ones(2 * r + 1) / (2 * r + 1), "valid")
+    # valleys of the motion curve
+    far = max(2, round(0.25 / dt))
+    low = [k for k in range(n) if s[k] <= s[max(0, k - far) : k + far + 1].min() + 1e-6]
+    low = [k for k in low if not mixed[k]]
+    low = [k for j, k in enumerate(low) if j == 0 or k - low[j - 1] > far // 2]
+    for c in range(len(cuts) + 1):  # no scene without a picture
+        if not any(scene[k] == c for k in low):
+            m = np.flatnonzero((scene == c) & ~mixed)
+            low.append(int(m[s[m].argmin()]))
+    size = max(4, T[0, ..., 0].size // 25)
+
+    def new(p, q):
+        if scene[p] != scene[q]:
+            return 1e3
+        return float(np.sort(np.abs(T[p].astype(np.float32) - T[q]).max(2).ravel())[-size:].mean())
+
+    got = set()
+    for k in low:
+        near = [
+            q
+            for q in range(max(0, k - far), min(n, k + far + 1))
+            if s[q] < s[k] * 1.3 + 0.6 and scene[q] == scene[k] and not mixed[q]
+        ]
+        got.add(max(near or [k], key=lambda q: sharp[q]))
+    got = sorted(got)
+    # neighbours that show the same thing are one moment: the most alike pair first, the sharper frame stays
+    d = [new(p, q) for p, q in zip(got, got[1:])]
+    even = (ids[-1] - ids[0]) / max(1, most)
+
+    def cost(k):
+        """what is lost when pair k becomes one; more when that leaves a long stretch without a picture"""
+        if d[k] <= 16 or d[k] >= 1e3:
+            return d[k]
+        a, b = ids[got[k - 1]] if k else ids[0], ids[got[k + 2]] if k + 2 < len(got) else ids[-1]
+        return 16 + (d[k] - 16) * min(4.0, max(0.25, (b - a) / (3 * even)))
+
+    c = [cost(k) for k in range(len(d))]
+    while d:
+        k = int(np.argmin(c))
+        if d[k] > 16 and (len(got) <= most or d[k] >= 1e3):
+            break
+        gone = k if sharp[got[k]] < sharp[got[k + 1]] else k + 1
+        got.pop(gone)
+        d.pop(k)
+        c.pop(k)
+        j = gone - 1  # only the pair around the one taken out is new
+        if 0 <= j < len(got) - 1:
+            d[j] = new(got[j], got[j + 1])
+        for q in range(max(0, j - 1), min(len(d), j + 2)):
+            c[q] = cost(q)
+    edge = [0]
+    for p, q in zip(got, got[1:]):
+        c = [k for k in cuts if p < k <= q]
+        edge.append(c[0] if c else p + int(s[p:q].argmax()))
+    edge.append(n - 1)
+    out = [
+        (int(ids[k]), int(ids[edge[j]]), int(ids[edge[j + 1]]), int(scene[k]) + 1) for j, k in enumerate(got)
+    ]
+    return out, [int(ids[0])] + [int(ids[k]) for k in cuts]
+
+
+def settled(v, a, b, most):
+    """stills between two times, from the full scan or, in a long video, a quick one"""
+    if v.dur > 90 and not os.path.exists(os.path.join(v.outdir(), "scan4.npz")):
+        from .scenes import CACHE, long_scan
+
+        if not os.path.exists(os.path.join(v.outdir(), CACHE)):  # `index` has not looked yet
+            return stills(v, *quick_scan(v, a, b), most)
+        z = long_scan(v)
+        i0, i1 = np.searchsorted(z["ids"], (v.at(a), v.at(b - 1e-3) + 1))
+        if i1 - i0 > 3:
+            part = [z[k][i0:i1] for k in ("ids", "B", "T", "S")]
+            return stills(v, *part, most, cuts=[c for c in z["cuts"] if part[0][0] < c <= part[0][-1]])
+    B, T = scan(v)
+    i0, i1 = v.at(a), v.at(b - 1e-3) + 1
+    return stills(v, np.arange(i0, i1), B[i0:i1], T[i0:i1], v.sharp[i0:i1], most)
 
 
 def running_median(x, r):

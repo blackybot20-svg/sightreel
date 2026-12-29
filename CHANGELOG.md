@@ -8,6 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `pen --pen x0,y0,x1,y1,width` follows the whole visible part of a pen instead of two spots on it. It finds plain pens by
   their colour and by where they stop, looks for steady background by itself, guesses the reach from the pen's width, and
   turns the path level from any camera angle. `--top` and `--low` still work.
+- `stills`, `compare`, `index` and `edges`: settled moments, before and after, long videos, and the start and end of an action.
+- `follow`: several named things over a whole clip. A hidden thing moves with what covers it, or with the camera.
+- `audio` lists every sound by itself with exact times, likely names (521 kinds), counts and rhythm. `--among` scores your own
+  options, `--close` draws each sound. Files with sound only work too.
+- `hear`: drop height, filling level, engine speed and knocks, passing speed, distance from flash to bang, echo, clock beat.
+- `order` and `layers`: cards, cups and tiles through a shuffle. `match` and `light`: what light tells.
+- `overview` says whether the camera moves. `read` takes several ranges, the sharpest frame nearby, and boxes measured on a
+  sheet.
+- The guide has a page of its own for boxes, timing, sound, long videos, shuffles, light and measuring.
 
 ## [0.2.0] - 2026-12-28
 
