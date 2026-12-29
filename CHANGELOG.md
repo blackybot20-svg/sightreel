@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- `review` for the movement in animations, game clips and generated video: the story on dense sheets, every sudden moment close
+  up frame by frame, measured jumps marked, and a list to judge by. `check` and `overview` say that they don't look at movement.
+- Ready solvers for long jobs, in the lab: `source` (which film a shot comes from, from when, how fast, backwards, mirrored),
+  `steady` (hold a film still) with `strips` and `passes` (what goes along a road, a belt, a ring), `heard_from` (which place
+  makes the sound and how late it runs), `same_sound` (known words and sounds), `sheet` (many small pictures at once).
+- The guide is one short page now; commands, faults, pen and solvers have pages of their own.
 - Building blocks for questions no command answers (needs the `lab` extra): `all` shows everything in a clip at once,
   `blocks` lists the blocks (camera, movers, tracks, repeats, steps, sounds, words, proofs), `run` runs a short script of them.
 - `drive` turns a film of a robot on a known mat into a list of moves in mm and degrees, sets them against the plan, says which

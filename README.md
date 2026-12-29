@@ -156,7 +156,7 @@ Three rules hold everywhere:
 | | `edges` | close frames around the start and end of one action |
 | | `latest` | finds the video you just saved or recorded, also a recording of your own screen. Works as a file name in every command. Tested on drawn recordings only, not yet on one from a real Mac or phone |
 | **Any question** | `all` | a first look with facts: twelve frames, camera, cuts, sounds, writing, with times |
-| | `run`, `blocks` | building blocks Claude puts together in a short script when no command fits. Tested on drawn clips and made-up sounds |
+| | `run`, `blocks` | building blocks Claude puts together in a short script when no command fits, and [ready solvers](skills/sightreel/solvers.md): which film a shot comes from, hold a film still, what passes along a road, which place makes a sound. Tested mostly on drawn clips and made-up sounds |
 | | `drive` | a robot on a mat, filmed by hand: its moves in mm and degrees, set against the plan. Needs the mat's picture. Tested on drawn runs, and on one real film whose path nobody had measured |
 | **Follow** | `timeline` | the picture above |
 | | `motion` | what moves where and how fast, with the camera's own movement taken out |
@@ -171,6 +171,7 @@ Three rules hold everywhere:
 | | `sync` | how many milliseconds the sound is early or late |
 | | `speech` | speech to text, or the times of words you already know |
 | **Judge** | `check` | leads on more than 20 kinds of fault in picture and sound, strongest first |
+| | `review` | movement in an animation, a game clip or a generated video: every action close up, jumps marked, and a list to judge by. It finds the moments, Claude judges them |
 | | `ask` | a [second model's opinion](docs/second-reader.md), checked against the measurements. Off until you set it up |
 
 Every command takes `--start` and `--end`. `sightreel COMMAND --help` lists the rest.
