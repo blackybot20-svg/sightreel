@@ -167,3 +167,12 @@ def test_background_under_louder_things(wav, sightreel):
     assert np.sqrt(np.mean(y**2)) < 0.006 < np.sqrt(np.mean(x**2))
     out = sightreel("hear", wav(x, sr=SR), "faint")
     assert "740 Hz" in out or "741 Hz" in out or "739 Hz" in out
+
+
+def test_turning_rate_is_not_halved():
+    """tones at 97, 194, 291 a second with a whisper of the ones between them: the rate is 97, not 48.5"""
+    t = np.arange(4 * SR) / SR
+    x = sum(np.sin(2 * np.pi * 97 * k * t + k) / k**0.5 for k in range(1, 9))
+    x += 0.12 * sum(np.sin(2 * np.pi * 48.5 * k * t + 2 * k) for k in range(1, 16, 2))
+    x += 0.2 * np.random.default_rng(4).standard_normal(len(x))
+    assert abs(np.median(M.turning(x, SR)["f"]) / 97 - 1) < 0.02

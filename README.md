@@ -154,6 +154,10 @@ Three rules hold everywhere:
 | | `stills`, `compare` | one sharp frame for every settled moment; what moved or left between two moments |
 | | `index` | a long video on a few sheets: scenes, speech, sounds, things shown for a moment |
 | | `edges` | close frames around the start and end of one action |
+| | `latest` | finds the video you just saved or recorded, also a recording of your own screen. Works as a file name in every command. Tested on drawn recordings only, not yet on one from a real Mac or phone |
+| **Any question** | `all` | a first look with facts: twelve frames, camera, cuts, sounds, writing, with times |
+| | `run`, `blocks` | building blocks Claude puts together in a short script when no command fits. Tested on drawn clips and made-up sounds |
+| | `drive` | a robot on a mat, filmed by hand: its moves in mm and degrees, set against the plan. Needs the mat's picture. Tested on drawn runs, and on one real film whose path nobody had measured |
 | **Follow** | `timeline` | the picture above |
 | | `motion` | what moves where and how fast, with the camera's own movement taken out |
 | | `track` | the path, speed, stops and jumps of one thing |
@@ -196,6 +200,8 @@ misses were faults in the sound. No other tool or model was scored.
 ## What leaves your computer
 
 - **The video stays where it is.** sightreel works on the file on your machine and uploads nothing by itself.
+- **A link is fetched only when you give one.** An https link in place of a file name is downloaded to the temp folder, without
+  cookies or a sign-in.
 - **What Claude reads goes to Claude.** That is the text the commands print, spoken words included, and the pictures Claude
   opens, which show frames of your video. It is the same as showing Claude any other file.
 - **`ask` hands a clip to a second model**, and does nothing until you set one up. An address that isn't on your machine is

@@ -6,8 +6,10 @@ import os
 import numpy as np
 
 from ..audio import HOPS_PER_SECOND, NFFT, SR, Sound, pitch
+from ..changes import stalls
 from ..heard import alike, rhythm
 from ..names import best_names, fits, known
+from ..screen import outside, recording, short_stall
 from ..sound_words import match
 from ..util import clock, die, parse_time
 
@@ -53,6 +55,57 @@ def info(v):
         f"{' VARIABLE' if v.vfr else ''}, {v.n} frames, {v.vs['codec_name']}{', HDR (tone-mapped here)' if v.hdr else ''}, {v.size / 1e6:.1f} MB"
     )
     print(f"audio: {a['codec_name']} {a['sample_rate']} Hz, {a['channels']} ch" if a else "audio: none")
+
+
+def print_recording(v):
+    """says when the file is a screen recording, and where on the screen the video is. gives that on"""
+    r = recording(v)
+    if not r:
+        return None
+    print(f"most likely a screen recording: {', '.join(r['why'])}")
+    rate = f", which shows about {r['rate']:.3g} new pictures a second" if r["rate"] else ""
+    if r["box"]:
+        print(
+            f"  the video inside it{rate}: add --crop {','.join(map(str, r['box']))} to read, stills, edges, motion and "
+            "timeline"
+            + (
+                ""
+                if r["firm"]
+                else ". its edges are not clear, so look at one full frame before you use the box"
+            )
+        )
+    else:
+        print(f"  no still frame round the video found, so no --crop{rate}")
+    print(
+        "  repeated or dropped frames, a sound a little late and player buttons come from the recording. they are no "
+        "faults of the video. the first and last second may show the recorder itself: --start and --end leave them out"
+    )
+    return r
+
+
+def find_stalls(v, rec, B, g, ev, s, e):
+    """(stalls that start between s and e, how many more there are that a recorder makes by itself). in a recording of a
+    screen only the video in it counts, not the clock and the progress bar beside it"""
+    every = 1.0
+    if rec and rec["rate"]:
+        every = max(1.0, (v.n - 1) / (v.pts[-1] - v.pts[0]) / rec["rate"])
+    if rec and rec["box"]:
+        x, y, w, h = rec["box"]
+        sx, sy = v.W / B.shape[2], v.H / B.shape[1]
+        B = B[:, math.ceil(y / sy) : max(1, int((y + h) / sy)), math.ceil(x / sx) : max(1, int((x + w) / sx))]
+        if not B.size:
+            return [], 0
+    found = [x for x in stalls(v, B, g, ev, every) if s <= v.pts[x[0]] < e]
+    keep = [x for x in found if not (rec and short_stall(v, rec, x))]
+    return keep, len(found) - len(keep)
+
+
+MAYBE = " (a recorder or a loading player can do this too)"
+BESIDE = " (beside the video: the player's or the system's own)"
+
+
+def beside(rec, box):
+    return BESIDE if outside(rec, box) else ""
 
 
 def describe_event(v, e):

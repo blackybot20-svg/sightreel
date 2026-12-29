@@ -22,6 +22,8 @@ classifiers = [
 dependencies = ["numpy>=1.24", "pillow>=10.1", "onnxruntime>=1.17"]
 
 [project.optional-dependencies]
+lab = ["opencv-python-headless>=4.8", "scipy>=1.10"]
+text = ["rapidocr-onnxruntime>=1.2"]
 speech = ["pocketsphinx>=5.0"]
 whisper = ["faster-whisper>=1.0"]
 

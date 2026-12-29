@@ -10,6 +10,11 @@ You see still pictures and read text. You can't see motion or hear. This tool lo
 
 If the command isn't found, ask the user to install it: `uv tool install git+https://github.com/blackybot20-svg/sightreel` (or `pipx install` with the same address). It also needs FFmpeg 5.1 or newer.
 
+## A video on a site, or "the one I just saved"
+- `latest` in place of FILE takes the newest video in Downloads, Desktop, Movies, Videos and the screen recording folders: `overview latest`. It prints the path; use that path from then on. `sightreel latest --list` shows the ten newest names, `--within 30` only those of the last 30 minutes, `--folder DIR` looks elsewhere. If the name or the age doesn't fit what the user said, ask.
+- A link to a page can't be read: sites forbid programs to fetch their videos, so don't look for a way round. Ask the user to save it with the site's own button, or to record their own screen while it plays, and then to say "read the video I just saved". An https link straight to a video file works as FILE.
+- When `info`, `overview` or `check` says "most likely a screen recording", pass the box it gives as `--crop` to `read`, `stills`, `edges`, `motion` and `timeline`. Repeated or dropped frames, a sound a little late and player buttons belong to the recording: don't report them as faults of the video. A longer stall can be the player loading: say so.
+
 ## How to read a video
 1. `overview FILE`: frames, cuts, stalls, sudden changes, whether the camera moves, sound. One image. Always first. A file with sound only: start with `audio`.
 2. Pick the next look by the question:
@@ -26,6 +31,8 @@ If the command isn't found, ask the user to install it: `uv tool install git+htt
 | which card, cup or tile ends up where after a shuffle, how many cards in a packet | [order.md](order.md): `read --pieces`, `layers`, `order` |
 | which of the user's videos lights a wall, where a clip comes from in a longer video, when a lamp goes on, off or blinks | [light.md](light.md): `match`, `light` |
 | how high, how full, how fast, what is wrong with a machine, from its sound | [measure.md](measure.md): `hear` |
+| how far, how fast, how often, how many, in which order, together or not, which law it follows: anything to be measured that has no row here | [lab.md](lab.md): `all`, then a few lines of Python with `run` |
+| what a robot really did on its mat, from a phone film: each move in mm and degrees, wheel settings, run against run | [drive.md](drive.md): `drive` |
 | whether the camera moves | the `camera:` line of `overview` |
 | whether something is broken | `check`, see below |
 | anything in a video over about 2 minutes | `index` first. Read [long.md](long.md) |
@@ -39,7 +46,8 @@ If the command isn't found, ask the user to install it: `uv tool install git+htt
 ## Commands
 | command | gives | use it for |
 |---|---|---|
-| `info` | size, length, fps, audio | |
+| `latest` | path, age, length and size of the newest saved video. `--list`, `--within MINUTES`, `--folder DIR` | "the video I just saved" |
+| `info` | size, length, fps, audio, screen recording or not | |
 | `overview` | frame sheet + change and loudness strip + event list | first look |
 | `read` | frames with time and frame number. `--fps`, `--times 1.2,3.4,8-10` (ranges at `--fps`), `--frames 120-135`, `--crop`, `--budget`, `--audio` (sound picture below) | detail. repeated frames are left out and listed; `--all` keeps them. `--sharp` takes the sharpest frame near each one, `--bright` lifts dark pictures, `--turn 90` turns them |
 | `stills` | one sharp frame for every settled moment. `--most 24`, `--size`, `--crop` | things held up, put down, taken away |
@@ -104,8 +112,8 @@ Works for a pen, pencil, brush or stick whose tip or paper is out of sight. Don'
 1. `overview`, then `read` one frame in large where the pen shows well and the writing has not started. Crop in until you can point at pixels. `read` and `overview` put a 20 px title above each picture and may shrink it, so take the title off and scale up. Take five numbers off it: `x0,y0` the very end of the pen, on its middle line; `x1,y1` as far down the pen as shows in every frame, on its middle line; and its width. The width matters, the tool guesses the pen's hidden length from it.
 2. Run `pen CLIP --start T --end T2 --pen x0,y0,x1,y1,width`. Start just before the first stroke and end just after the last: reaching for the paper and leaving it are not writing. If the pen is reflected in glass or shown twice, take the sharper one.
 3. Open `pen_check`. The red ring must sit on the pen's end and the green line along the pen in every picture. Where it is off, or the worst match is under 0.8, add `--also T:x0,y0,x1,y1` with the pen's place at that time, more than once if needed. If a warning says the camera is in the path and it moves, add two or more `--still x,y,w,h` on background that nothing covers.
-4. Open `pen` and read the path letter by letter: tall letters, tails, loops, dots, gaps. Early is blue, late is red, and pale fast lines may be the pen in the air. The upper panels are turned and stretched to look like writing on a line. The right reach puts the letters on that line, so try `--reach` around the likeliest one. Small loops tell letters apart: e and l turn against the clock, n, p and y's bowl turn with it or go back down their own line. Dips without a loop are u, w or i. The pen often settles for a moment before the first stroke, and that wiggle is no letter: run again with a later `--start`, or split the path into larger rows with `--cuts 1.2,2.6`. A reading that changes completely with a small change of the boxes is noise.
-5. A path that goes round and back over itself in place, and doesn't move on to one side, is a drawing, not writing. Look at the lowest panel, which shows the path as the camera sees it, and imagine it turned and tipped.
+4. Open `pen` and read the path letter by letter: tall letters, tails, loops, dots, gaps. Early is blue, late is red. Dotted parts are where the pen seems to be in the air, and the text lists the times of the ink. It can be wrong: when a letter lacks a stroke or a tail, look whether the dots supply it. The upper panels are turned and stretched to look like writing on a line. The right reach puts the letters on that line, so try `--reach` around the likeliest one. Small loops tell letters apart: e and l turn against the clock, n, p and y's bowl turn with it or go back down their own line. Dips without a loop are u, w or i. The pen often settles for a moment before the first stroke, and that wiggle is no letter: run again with a later `--start`, or split the path into larger rows with `--cuts 1.2,2.6`. A reading that changes completely with a small change of the boxes is noise.
+5. A path that goes round and back over itself in place, and doesn't move on to one side, is a drawing, not writing. Look at the lowest panel, which shows the path as the camera sees it, and imagine it turned and tipped. Name the big outline first, then what the small parts add.
 6. Say how sure you are. If no reach gives letters, say you can't read it.
 
 The other way follows two spots: `--top x,y,w,h` tight on the pen's very end, `--low x,y,w,h` on a mark far down it (print, a ring, a clip), and three `--still x,y,w,h` on background. It is the one that has read a real clip in a blind test. When the pen has two such marks, run both ways and prefer what both allow. `--pen` is for plain pens and little visible length, and has been scored on simulated clips only.

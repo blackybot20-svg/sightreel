@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+- Building blocks for questions no command answers (needs the `lab` extra): `all` shows everything in a clip at once,
+  `blocks` lists the blocks (camera, movers, tracks, repeats, steps, sounds, words, proofs), `run` runs a short script of them.
+- `drive` turns a film of a robot on a known mat into a list of moves in mm and degrees, sets them against the plan, says which
+  wheel size and track to type in, and works every place out twice more from halves of the points.
+- `latest` finds the video that was just saved or recorded (Downloads, Desktop, Movies, Videos, screen recordings). Every
+  command also takes the word `latest` as the file, or an https link straight to a video file.
+- `overview`, `info` and `check` say when a file is a recording of a screen, where on it the video is and at what rate it ran.
+  `check` leaves out the short stalls and lost frames that the recorder made.
 - `pen --pen x0,y0,x1,y1,width` follows the whole visible part of a pen instead of two spots on it. It finds plain pens by
   their colour and by where they stop, looks for steady background by itself, guesses the reach from the pen's width, and
   turns the path level from any camera angle. `--top` and `--low` still work.
@@ -16,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `order` and `layers`: cards, cups and tiles through a shuffle. `match` and `light`: what light tells.
 - `overview` says whether the camera moves. `read` takes several ranges, the sharpest frame nearby, and boxes measured on a
   sheet.
+- `pen --pen` tells ink from moves in the air, dots the air, and stands the letters up. The CSV has an `ink` column.
+- `hear turn` no longer gives half the rate when every other tone of an engine is nearly missing.
 - The guide has a page of its own for boxes, timing, sound, long videos, shuffles, light and measuring.
 
 ## [0.2.0] - 2026-12-28

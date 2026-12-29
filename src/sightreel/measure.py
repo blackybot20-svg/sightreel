@@ -398,7 +398,20 @@ def turning(x, sr, lo=14.0, hi=420.0):
         row = U[a:b].mean(0)[None]
         got.append(f0[i] * fine[int(comb(row, f, f0[i] * fine, 3000)[0].argmax())])
     f0 = smooth(np.array(got), 5)
-    return dict(t=t, f=f0, clear=clear, orders=orders(x, sr, t, f0))
+    o = orders(x, sr, t, f0)
+    if (
+        o is not None and uneven(o) > 9 and np.median(f0) * 2 < hi
+    ):  # every other tone hardly there: half the true rate
+        f0 = f0 * 2
+        o = orders(x, sr, t, f0)
+    return dict(t=t, f=f0, clear=clear, orders=o)
+
+
+def uneven(o):
+    """how many dB the even multiples of the base rate stand over the odd ones, typically"""
+    q, d = o
+    at = lambda k: float(d[np.abs(q - k) < 0.08].max(initial=-200))
+    return float(np.median([at(k) for k in (2, 4, 6)]) - np.median([at(k) for k in (1, 3, 5)]))
 
 
 def whole(x, sr, lo=2.5, hi=200.0):

@@ -7,7 +7,7 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .. import pen_path, pen_track
+from .. import pen_ink, pen_path, pen_track
 from ..changes import components
 from ..edges import busy_box, pace
 from ..follow import several
@@ -812,9 +812,11 @@ def frame_box(g, b, col, dashed):
             g.line((x, p, x, min(p + 5, y1)), fill=col, width=2)
 
 
-def pen_line(path, t, label, W, s):
-    """one redrawn path, s times as large: blue early, red late, pale where the pen was fast"""
-    lo, hi = path.min(0), path.max(0)
+def pen_line(path, t, label, W, s, ink=None):
+    """one redrawn path, s times as large: blue early, red late, pale where the pen was fast.
+    ink: True where the pen wrote. the rest is dotted, and may run off the picture"""
+    written = path[ink] if ink is not None and ink.sum() > 3 else path
+    lo, hi = written.min(0), written.max(0)
     q = (path - lo) * s + [40, 56]
     h = int((hi[1] - lo[1]) * s) + 86
     z = 3  # drawn large, then shrunk, for a smooth line
@@ -823,17 +825,26 @@ def pen_line(path, t, label, W, s):
     v = np.hypot(*np.gradient(q, axis=0).T)
     pts = rounded(q) * z
     fast = np.interp(np.arange(len(pts)) / 6, np.arange(len(q)), v / (np.percentile(v, 96) + 1e-6))
+    air = [] if ink is None else [i for i in range(len(pts) - 1) if not ink[min(len(ink) - 1, round(i / 6))]]
+    for i in air:
+        if i % 6 < 2:
+            d.line((*pts[i], *pts[i + 1]), fill=(205, 205, 205), width=2 * z)
+    air = set(air)
     for i in range(len(pts) - 1):
-        f, k = 0.65 * min(1.0, fast[i]) ** 1.5, i / len(pts)
-        ink = np.array([255 * k, 40, 255 * (1 - k)]) * (1 - f) + 232 * f
+        if i in air:
+            continue
+        f, k = 0.65 * min(1.0, fast[i]) ** 1.5 if ink is None else 0.0, i / len(pts)
+        tint = np.array([255 * k, 40, 255 * (1 - k)]) * (1 - f) + 232 * f
         r = (5 if f < 0.3 else 3) * z / 2
-        col = tuple(int(c) for c in ink)
+        col = tuple(int(c) for c in tint)
         d.line((*pts[i], *pts[i + 1]), fill=col, width=int(2 * r))
         d.ellipse((*(pts[i + 1] - r), *(pts[i + 1] + r)), fill=col)
     im = im.resize((W, h), Image.LANCZOS)
     d = ImageDraw.Draw(im)
     gap = max(1, int(round(0.25 / max(1e-6, (t[-1] - t[0]) / max(1, len(t) - 1)))))
     for i in range(0, len(q), gap):
+        if ink is not None and not ink[i]:
+            continue
         d.text((q[i, 0] + 6, q[i, 1] - 14), f"{t[i]:.2f}", font=font(11), fill=(130, 130, 130))
     d.text((8, 5), label, font=font(15), fill=(0, 0, 0))
     d.line((0, h - 1, W, h - 1), fill=(0, 0, 0))
@@ -1054,10 +1065,26 @@ def cmd_whole_pen(v, a):
     # most pens are about 14 times as long as they are thick
     span = float(np.median(np.hypot(*(low - end).T)))
     likely = float(np.clip(14 * pen[4] / span, 1.2, 20))
+    ink, straight = None, np.eye(2)
+    if seen := pen_ink.look(t, end_, low_, likely):
+        ink, likely, straight = pen_ink.tidy(t, seen[0]), *seen[1:]
+        if ink.sum() < 4:  # nothing looks like writing, so show it all
+            ink = None
     reach = (
         [float(q) for q in a.reach.split(",")] if a.reach else [round(likely * q, 1) for q in (0.7, 1, 1.4)]
     )
-    print(f"the tip should be at a reach of about {likely:.1f}, going by the pen's width")
+    how = "the pen's width" if ink is None else "the pen's width and the way it moves"
+    print(f"the tip should be at a reach of about {likely:.1f}, going by {how}")
+    if ink is not None:
+        edge = np.flatnonzero(np.diff(np.r_[0, ink, 0]))
+        runs = [f"{t[a]:.2f}-{t[b - 1]:.2f}" for a, b in zip(edge[::2], edge[1::2])]
+        print(
+            f"ink, as far as the movement tells ({len(runs)} strokes): {', '.join(runs[:40])}{' ...' if len(runs) > 40 else ''}"
+        )
+    held = np.ones(n, bool) if ink is None else ink
+    room = lambda q, on, W, H: min(
+        W / max(1e-6, float(np.ptp(q[on, 0]))), H / max(1e-6, float(np.ptp(q[on, 1])))
+    )
     cuts = sorted(parse_time(q) for q in a.cuts.split(",")) if a.cuts else []
     cuts = [q for q in cuts if t[0] < q < t[-1]]
     extra = 0.0 if a.turn == "auto" else float(a.turn)
@@ -1069,39 +1096,51 @@ def cmd_whole_pen(v, a):
         g = pen_path.even(t, tip)
         flat = tip
         if len(g) > 40:
-            flat = pen_path.on_a_line(tip @ pen_path.upright(g).T, t)
+            flat = pen_path.on_a_line(tip @ (straight @ pen_path.upright(g)).T, t, ink)
         c, z = math.cos(math.radians(extra)), math.sin(math.radians(extra))
         flat = smooth((flat - flat.mean(0)) @ np.array([[c, z], [-z, c]]))
-        k = min(1100 / max(1e-6, float(np.ptp(flat[:, 0]))), 300 / max(1e-6, float(np.ptp(flat[:, 1]))))
+        k = room(flat, held, 1100, 300)
         for q0, q1 in zip([t[0], *cuts], [*cuts, t[-1] + 1e-3]):
             on = (t >= q0) & (t < q1)
             if on.sum() < 4:
                 continue
             part = f", {clock(q0)}-{clock(min(q1, t[-1]))}" if cuts else ""
-            big = k if not cuts else min(1100 / max(1e-6, float(np.ptp(flat[on, 0]))), 1.6 * k)
+            mine = on & held if (on & held).sum() > 3 else on
+            big = k if not cuts else min(room(flat, mine, 1100, 1e9), 1.6 * k)
             label = f"reach {r:g}{part}, turned and stretched to look like writing on a line"
-            out.append(pen_line(flat[on], t[on], label, 1240, big))
+            out.append(pen_line(flat[on], t[on], label, 1240, big, None if ink is None else ink[on]))
         table += [tip[:, 0], tip[:, 1]]
     # drawings want the plain view: only sized, neither turned nor stretched
     r = min(reach, key=lambda q: abs(math.log(q / likely)))
     flat = end_ + r * (low_ - end_)
     flat = smooth(flat - flat.mean(0))
-    k = min(1100 / max(1e-6, float(np.ptp(flat[:, 0]))), 420 / max(1e-6, float(np.ptp(flat[:, 1]))))
-    out.append(pen_line(flat, t, f"reach {r:g}, as the camera sees it, for drawings", 1240, k))
+    out.append(
+        pen_line(
+            flat,
+            t,
+            f"reach {r:g}, as the camera sees it, for drawings",
+            1240,
+            room(flat, held, 1100, 420),
+            ink,
+        )
+    )
     full = Image.new("RGB", (1240, sum(q.height for q in out)), "white")
     y = 0
     for q in out:
         full.paste(q, (0, y))
         y += q.height
     report_image(*save(full, d, f"pen_{tag}.png"))
-    print(
-        "  the tip's path, blue early to red late, pale where the pen was fast (often in the air), small numbers = seconds"
+    pale = (
+        "pale where the pen was fast (often in the air)"
+        if ink is None
+        else "dotted where it seems to be in the air"
     )
+    print(f"  the tip's path, blue early to red late, {pale}, small numbers = seconds")
     path = os.path.join(d, f"pen_{tag}.csv")
-    head = "time," + ",".join(f"x_{r:g},y_{r:g}" for r in reach) + ",end_x,end_y,low_x,low_y,match"
+    head = "time," + ",".join(f"x_{r:g},y_{r:g}" for r in reach) + ",end_x,end_y,low_x,low_y,match,ink"
     np.savetxt(
         path,
-        np.c_[np.stack(table, 1), end_, low_, match],
+        np.c_[np.stack(table, 1), end_, low_, match, held],
         delimiter=",",
         fmt="%.3f",
         header=head,

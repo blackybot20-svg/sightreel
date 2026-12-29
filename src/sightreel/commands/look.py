@@ -9,18 +9,34 @@ from ..align import differences, go, line_up
 from ..audio import HOPS_PER_SECOND
 from ..changes import camera_verdict, components, events, repeats, scan, settled, stall_text, stalls
 from ..motion import gray
+from ..screen import recording
 from ..sheets import from_picture, layout, looks_same, places, save, sheet
 from ..util import clock, die, font, parse_time
 from ..video import parse_crop
-from .common import curve, describe_event, info, pick_events, print_sound, report_image, sound, time_range
+from .common import (
+    MAYBE,
+    beside,
+    curve,
+    describe_event,
+    find_stalls,
+    info,
+    pick_events,
+    print_recording,
+    print_sound,
+    report_image,
+    sound,
+    time_range,
+)
 
 
 def cmd_info(v, a):
     info(v)
+    print_recording(v)
 
 
 def cmd_overview(v, a):
     info(v)
+    rec = print_recording(v)
     if v.dur > 180 and not (a.start or a.end or a.scene):
         print("a long video: `index` shows more of it and is quicker. this compares every frame, wait for it")
     s, e = time_range(v, a)
@@ -82,17 +98,19 @@ def cmd_overview(v, a):
         f"cuts: {len(cuts)}" + (f" at {', '.join(clock(v.pts[x['i']]) for x in cuts[:40])}" if cuts else "")
     )
     print(camera_verdict(v, s, e, [v.pts[x["i"]] for x in cuts]))
-    fz = stalls(v, B, g, ev)
-    fz = [x for x in fz if s <= v.pts[x[0]] < e]
+    fz, own = find_stalls(v, rec, B, g, ev, s, e)
     if fz:
         print(
             "stalls: "
             + "; ".join(stall_text(v, x) for x in sorted(sorted(fz, key=lambda x: -x[2] * x[3])[:8]))
+            + (MAYBE if rec else "")
         )
+    if own:
+        print(f"{own} short stalls left out: the recording's own")
     rest = [x for x in keep if x["kind"] != "cut"]
     if rest:
         print(f"short or sudden changes to look at ({more} weaker ones hidden, see changes):")
-        [print(describe_event(v, x)) for x in rest]
+        [print(describe_event(v, x) + beside(rec, x["box"])) for x in rest]
     if S:
         print_sound(S, s, e, brief=True)
     report_image(*save(full, d, "overview.png", places(sorted(ids), c, tw, th, None, (v.W, v.H))))
@@ -282,6 +300,10 @@ def cmd_changes(v, a):
     fz = [x for x in stalls(v, B, g, ev) if s <= v.pts[x[0]] < e]
     for x in fz[:30]:
         print("  stall " + stall_text(v, x))
+    if recording(v):
+        print(
+            "a screen recording: its recorder repeats and drops frames, so short stalls and gaps are its own"
+        )
     q = repeats(v, B)[1:]
     if v.n > 10:
         print(f"repeated frames: {int(q.sum())} of {v.n - 1}")

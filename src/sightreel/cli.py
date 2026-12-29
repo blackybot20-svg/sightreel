@@ -1,6 +1,7 @@
 """sightreel: read a video through pictures and numbers.
 
 Start with:  sightreel overview FILE
+FILE is a path, `latest` for the video that was just saved or recorded, or an https link straight to a video file.
 Every command prints facts and the path of the picture it saved. It never changes the video."""
 
 import argparse
@@ -8,8 +9,11 @@ import signal
 import warnings
 
 from . import __version__
+from .commands.drive import cmd_drive
 from .commands.hidden import cmd_layers, cmd_order
 from .commands.judge import cmd_ask, cmd_check, cmd_doctor
+from .commands.lab import cmd_all, cmd_blocks, cmd_run
+from .commands.latest import cmd_latest
 from .commands.light import cmd_light, cmd_match
 from .commands.listen import cmd_audio, cmd_speech, cmd_sync
 from .commands.long import cmd_index
@@ -25,6 +29,7 @@ from .commands.move import (
     cmd_track,
     cmd_turns,
 )
+from .latest import resolve
 from .util import die
 from .video import Video
 
@@ -42,7 +47,7 @@ def main():
     def add(name, fn, help, crop=False):
         q = sub.add_parser(name, help=help)
         q.set_defaults(fn=fn)
-        q.add_argument("file")
+        q.add_argument("file", help="a path, latest, or an https link straight to a video file")
         q.add_argument("--start", help="seconds or m:ss, included")
         q.add_argument("--end", help="not included")
         q.add_argument("--scene", help="instead of --start and --end: a scene number of `index`, 12 or 12-14")
@@ -52,6 +57,12 @@ def main():
         return q
 
     add("info", cmd_info, "size, length, frame rate, audio")
+    q = add(
+        "all",
+        cmd_all,
+        "a first look with facts: twelve frames, the camera, cuts, sounds, writing, with times",
+    )
+    q.add_argument("--movers", action="store_true", help="also list and draw what moves by itself")
     q = add("overview", cmd_overview, "first look: frames, cuts, sudden changes, sound")
     q.add_argument("--frames", type=int, default=20)
     q.add_argument("--budget", type=int, default=2600)
@@ -259,6 +270,26 @@ def main():
     q.add_argument("--box", help="x,y,w,h on the spot")
     q = add("turns", cmd_turns, "count turns and direction of something round")
     q.add_argument("--box", help="x,y,w,h, tight around it")
+    q = add(
+        "drive",
+        cmd_drive,
+        "a robot filmed from the hand over a flat mat: each move as it really was, against the program or another run",
+    )
+    q.add_argument("--mat", required=True, help="flat picture of the mat, cut at its edges")
+    q.add_argument(
+        "--width", type=float, required=True, help="real width of that picture in mm (2362 for a WRO mat)"
+    )
+    q.add_argument("--plan", help="what the program asks for, in order: '850 L90 -200 R45' (mm, degrees)")
+    q.add_argument("--wheel", type=float, help="the wheel diameter typed into the program")
+    q.add_argument("--track", type=float, help="the axle track typed into the program")
+    q.add_argument("--against", help="drive.json of another run, to see which move differs")
+    q.add_argument("--code", action="store_true", help="print the run as a DriveBase program")
+    q.add_argument("--backwards", action="store_true", help="its first move was backwards")
+    q.add_argument(
+        "--pin", help="if the mat isn't found: 'x,y=X,Y ...', four film points and their mm on the mat"
+    )
+    q.add_argument("--pin-at", help="the time of the frame the --pin points are from")
+    q.add_argument("--no-film", action="store_true", help="skip the film from above")
     q = add("speech", cmd_speech, "speech to text")
     q.add_argument("--words", action="store_true")
     q.add_argument("--script", help="known text (or a file) to place in time")
@@ -296,6 +327,20 @@ def main():
     q.add_argument("--ask", help="places and things: '1 5 10-14 7H' (or an `ask` line in the notes)")
     q.add_argument("--tries", type=int, default=20000)
     q.add_argument("--seed", type=int, default=1)
+    q = sub.add_parser(
+        "run",
+        help="run your own few lines of Python on a video, with the lab's building blocks (guide: lab.md)",
+    )
+    q.set_defaults(fn=None)
+    q.add_argument("script")
+    q.add_argument("args", nargs="*")
+    q = sub.add_parser("blocks", help="code that proved itself on earlier questions and was kept")
+    q.set_defaults(fn=None)
+    q = sub.add_parser("latest", help="the newest video in Downloads, Desktop, Movies, Videos and the like")
+    q.set_defaults(fn=None)
+    q.add_argument("--folder", help="look in this folder instead")
+    q.add_argument("--within", type=float, help="only videos changed in the last so many minutes")
+    q.add_argument("--list", action="store_true", help="the ten newest")
     q = sub.add_parser("doctor", help="what is installed")
     q.set_defaults(fn=None)
     a = p.parse_args()
@@ -303,7 +348,13 @@ def main():
         return cmd_doctor(a)
     if a.cmd == "order":
         return cmd_order(a)
-    v = Video(a.file)
+    if a.cmd in ("run", "blocks"):
+        return dict(run=cmd_run, blocks=cmd_blocks)[a.cmd](a)
+    if a.cmd == "latest":
+        return cmd_latest(a)
+    v = Video(resolve(a.file))
+    if a.cmd == "match":
+        a.videos = [resolve(p) for p in a.videos]
     if not v.n and a.cmd not in ("info", "audio", "speech", "hear"):
         die(f"this file has sound but no picture: {a.cmd} can't read it. use audio, hear or speech")
     a.fn(v, a)

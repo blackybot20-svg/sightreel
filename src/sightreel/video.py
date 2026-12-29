@@ -27,6 +27,7 @@ class Video:
         ]
         self.audio = next((s for s in j["streams"] if s["codec_type"] == "audio"), None)
         self.size = os.path.getsize(self.path)
+        self.tags = {k: x for part in (*j["streams"], j["format"]) for k, x in part.get("tags", {}).items()}
         st = os.stat(self.path)
         self.key = hashlib.sha1(f"{self.path}{st.st_mtime_ns}{st.st_size}".encode()).hexdigest()[:8]
         if not vs:

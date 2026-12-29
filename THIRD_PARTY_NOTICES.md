@@ -42,6 +42,17 @@ ONNX and stored with 8 bit numbers. `yamnet_labels.txt` holds the names of its 5
 the training videos of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0).
 No recording is included.
 
+## Data behind `pen_ink.onnx`
+
+`src/sightreel/models/pen_ink.onnx` tells ink from moves in the air. It was trained for this project on simulated pens that
+write and draw strokes from two collections, both under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
+
+- [UJI Pen Characters (Version 2)](https://archive.ics.uci.edu/dataset/177/uji+pen+characters+version+2) by F. Prat, M. J. Castro, D. Llorens, A. Marzal and
+  J. M. Vilar, UCI Machine Learning Repository
+- [The Quick, Draw! Dataset](https://github.com/googlecreativelab/quickdraw-dataset), made available by Google, Inc.
+
+Neither collection is included, and the strokes were changed: scaled, bent, joined and played back at other speeds.
+
 ## Footage in `docs/images/pen.gif` and `examples/pen-puzzle.mp4`
 
 "[Person Writing on a Paper](https://www.pexels.com/video/person-writing-on-a-paper-9034460/)" by RDNE Stock project on

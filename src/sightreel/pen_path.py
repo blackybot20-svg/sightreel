@@ -45,10 +45,10 @@ def even(t, x):
     return np.interp(g, t, x) if x.ndim == 1 else np.stack([np.interp(g, t, c) for c in x.T], 1)
 
 
-def on_a_line(path, t):
-    """sheared so that the line of writing doesn't climb or fall. the slow parts count most: that is where the ink is"""
+def on_a_line(path, t, ink=None):
+    """sheared so that the line of writing doesn't climb or fall. only the ink counts, or the slow parts most"""
     v = np.hypot(*np.gradient(path, t, axis=0).T)
-    w = 1 / (1 + (v / (np.median(v) + 1e-9)) ** 2)
+    w = 1 / (1 + (v / (np.median(v) + 1e-9)) ** 2) if ink is None else np.asarray(ink) + 1e-9
     x, y = path.T
     x = x - w @ x / w.sum()
     climb = (w * x) @ (y - w @ y / w.sum()) / ((w * x) @ x + 1e-9)

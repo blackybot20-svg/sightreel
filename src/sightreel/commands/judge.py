@@ -6,19 +6,21 @@ import shutil
 import subprocess
 import sys
 
-from ..changes import events, scan, stall_text, stalls
+from ..changes import events, scan, stall_text
 from ..faults import faults, name_change
+from ..screen import outside
 from ..second_reader import ask, config_path
 from ..sound_faults import sound_faults
 from ..speech import have
 from ..util import clock
-from .common import describe_event, info, sound, time_range
+from .common import MAYBE, describe_event, find_stalls, info, print_recording, sound, time_range
 
 
 def cmd_check(v, a):
     """leads on faults in picture and sound, strongest first"""
     s, e = time_range(v, a)
     info(v)
+    rec = print_recording(v)
     B, T = scan(v)
     ev, g = events(v, B, T)
     S = sound(v)
@@ -26,14 +28,19 @@ def cmd_check(v, a):
         "leads, not verdicts. normal edits, captions and effects also show up here: look at each one with read, timeline or audio"
     )
     F = [x for x in faults(v, B, T, ev) if s <= x["t"] < e]
-    fz = [
-        x
-        for x in stalls(v, B, g, ev)
-        if s <= v.pts[x[0]] < e and (x[2] > 1.9 or x[3] > 0.6 and x[1] - x[0] >= 4)
-    ]
+    lost = [x for x in F if rec and (x.get("times", 9) < 4.5 or x["what"].startswith("motion stutters"))]
+    aside = [x for x in F if x not in lost and outside(rec, x["box"])]
+    F = [x for x in F if x not in lost and x not in aside]
+    fz, own = find_stalls(v, rec, B, g, ev, s, e)
+    fz = [x for x in fz if x[2] > 1.9 or x[3] > 0.6 and x[1] - x[0] >= 4]
     print("picture:" + ("" if F or fz else " nothing stands out"))
+    if own or lost or aside:
+        print(
+            f"  left out as the recording's own: {own} short stalls, {len(lost)} leads on lost or repeated frames, "
+            f"{len(aside)} beside the video"
+        )
     for x in sorted(fz, key=lambda x: -x[2] * x[3])[:8]:
-        print("  stall " + stall_text(v, x))
+        print("  stall " + stall_text(v, x) + (MAYBE if rec else ""))
     for x in [x for x in ev if x["kind"] in ("flash", "cut", "black") and s <= v.pts[x["i"]] < e][:20]:
         print(describe_event(v, x))
     for x in F[:3] + [x for x in F[3 : a.top] if x["what"].startswith("uneven")][:2]:

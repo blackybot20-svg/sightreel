@@ -505,29 +505,37 @@ def steps(v, B):
     return out
 
 
-def stalls(v, B, g, ev=()):
+def stalls(v, B, g, ev=(), every=1.0):
     """short stalls: everything stops dead for 2+ frame steps while something was moving just before and after.
-    (last moving frame, last repeated frame, size of the next step against normal ones, how abruptly it stopped 0-1)"""
+    (last moving frame, last repeated frame, size of the next step against normal ones, how abruptly it stopped 0-1).
+    every: frames of this file to one of the video inside, in a recording of a screen, where some repeats are normal"""
     q = repeats(v, B)
     r, k = [], 1
     Bf = B.astype(np.float32)
     top = Bf.max((1, 2))
     amt = np.where(Bf > 1.5, Bf, 0).sum((1, 2))
-    act = lambda y, a, b: float(np.median(y[max(1, a) : b])) if min(b, v.n) > max(1, a) else 0.0
+
+    def act(y, a, b):
+        near = range(max(1, a), min(b, v.n))
+        if every > 1.1:
+            near = [i for i in near if not q[i]]
+        return float(np.median(y[near])) if len(near) else 0.0
+
+    n5, n6, n7 = (round(n * every) for n in (5, 6, 7))
     while k < v.n:
         if q[k]:
             s = k
             while k < v.n and q[k]:
                 k += 1
-            if k - s >= 2 and k < v.n and act(top, s - 5, s) > 3 and act(top, k, k + 6) > 3:
-                normal = max(act(amt, s - 7, s), act(amt, k + 1, k + 7)) + 1
+            if k - s >= 2 * every and k < v.n and act(top, s - n5, s) > 3 and act(top, k, k + n6) > 3:
+                normal = max(act(amt, s - n7, s), act(amt, k + 1, k + n7)) + 1
                 cut = any(x["kind"] in ("cut", "flash") and x["i"] == k for x in ev)
                 r.append(
                     (
                         s - 1,
                         k - 1,
                         -1 if cut else float(amt[k]) / normal,
-                        min(1.0, float(amt[s - 1]) / (act(amt, s - 7, s - 1) + 1)),
+                        min(1.0, float(amt[s - 1]) / (act(amt, s - n7, s - 1) + 1)),
                     )
                 )
         else:
