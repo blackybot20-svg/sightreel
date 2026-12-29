@@ -1,6 +1,6 @@
 # Third-party notices
 
-sightreel's own code is under the [MIT license](LICENSE). It ships two things made by others:
+sightreel's own code is under the [MIT license](LICENSE). It ships these things made by others:
 
 ## Silero VAD
 
@@ -30,6 +30,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## YAMNet
+
+`src/sightreel/models/yamnet_int8.onnx` names sounds. It is Google's
+[YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet), converted from the published weights to
+ONNX and stored with 8 bit numbers. `yamnet_labels.txt` holds the names of its 521 classes. Copyright The TensorFlow Authors,
+[Apache License 2.0](src/sightreel/models/LICENSE-yamnet-Apache-2.0.txt).
+
+`yamnet_usual.txt` says how easily the network gives each name on everyday recordings. These are 521 numbers worked out from
+the training videos of the [Perception Test](https://github.com/google-deepmind/perception_test) (Google DeepMind, CC BY 4.0).
+No recording is included.
 
 ## Footage in `docs/images/pen.gif` and `examples/pen-puzzle.mp4`
 

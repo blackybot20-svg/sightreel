@@ -1,0 +1,10 @@
+# Boxes over a whole clip
+
+1. First decide which things are meant. Read the whole clip at 1 frame a second; name each physical thing once and keep its name through swaps.
+2. Read off a box on every tile you need: `read F --all --frames 0,30,60,...`, then `follow F --frames 0,30,60,... --on SHEET --at "cup@410,220,90,120 800,220,90,120 ..." --json out.json`. Your own box beats the follower's in every frame where you can see the thing; the follower is for the frames between. Several sheets go in one run: `--on A.png --on B.png --at "cup@f30:410,220,90,120 f300:..."`. With look-alikes, fast or see-through things don't leave it more than a second or two.
+3. Look at the pictures it makes. They are cut to the things, so they show small errors: an edge cut off, a box shifted to one side. Correct with `follow F --more --on PICTURE --at "cup@f30:..."`; all else is kept. One round is worth it, a second rarely. Take the whole outline: handle, rim, blurred edges. Partly behind a hand: box the whole thing as you know it, cut at the edge of the picture. Boxes read off small tiles come out a pixel or two too tight.
+4. Moving fast: only the exact frame counts. Give the box on that very frame.
+5. Out of sight in or under something that moves: give boxes for the cover too (also while it is lifted, or `--away cup@A-B`), then `--in ball=cup@A-B`. A is the first frame where it is fully covered, B the last. Don't leave the hidden thing on a straight line, and don't mix up the covers: read the shuffle at 4 to 5 fps, cropped, and name every swap first.
+6. Hidden behind something that stands still: it goes on the way it was going, a little; then it stays there, on the background. When the camera moves meanwhile, `follow` moves the hidden box with the picture; your own guesses must too.
+7. Give no box before it comes into the scene or after it has left (`--away`). A corner still showing at the picture's edge counts as there.
+Dashed boxes are guesses. "look here" lists the moments where the follower was unsure.
