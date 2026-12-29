@@ -662,18 +662,29 @@ def cmd_whole_pen(v, a):
         [float(q) for q in a.reach.split(",")] if a.reach else [round(likely * q, 1) for q in (0.7, 1, 1.4)]
     )
     print(f"the tip should be at a reach of about {likely:.1f}, going by the pen's width")
+    cuts = sorted(parse_time(q) for q in a.cuts.split(",")) if a.cuts else []
+    cuts = [q for q in cuts if t[0] < q < t[-1]]
+    extra = 0.0 if a.turn == "auto" else float(a.turn)
+    if cuts and not a.reach:  # one reach is enough when the path is split into rows
+        reach = [round(likely, 1)]
     out, table = [], [t]
     for r in reach:
         tip = end_ + r * (low_ - end_)
         g = pen_path.even(t, tip)
-        flat = tip @ (pen_path.upright(g) * [[1], [1]]).T if len(g) > 40 else tip
-        flat = flat - flat.mean(0)
+        flat = tip
+        if len(g) > 40:
+            flat = pen_path.on_a_line(tip @ pen_path.upright(g).T, t)
+        c, z = math.cos(math.radians(extra)), math.sin(math.radians(extra))
+        flat = smooth((flat - flat.mean(0)) @ np.array([[c, z], [-z, c]]))
         k = min(1100 / max(1e-6, float(np.ptp(flat[:, 0]))), 300 / max(1e-6, float(np.ptp(flat[:, 1]))))
-        out.append(
-            pen_line(
-                smooth(flat), t, f"reach {r:g}, turned and stretched to look like writing on a line", 1240, k
-            )
-        )
+        for q0, q1 in zip([t[0], *cuts], [*cuts, t[-1] + 1e-3]):
+            on = (t >= q0) & (t < q1)
+            if on.sum() < 4:
+                continue
+            part = f", {clock(q0)}-{clock(min(q1, t[-1]))}" if cuts else ""
+            big = k if not cuts else min(1100 / max(1e-6, float(np.ptp(flat[on, 0]))), 1.6 * k)
+            label = f"reach {r:g}{part}, turned and stretched to look like writing on a line"
+            out.append(pen_line(flat[on], t[on], label, 1240, big))
         table += [tip[:, 0], tip[:, 1]]
     # drawings want the plain view: only sized, neither turned nor stretched
     r = min(reach, key=lambda q: abs(math.log(q / likely)))

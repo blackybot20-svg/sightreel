@@ -87,7 +87,11 @@ def main():
         "--reach",
         help="how far along the pen the tip is: (end to tip) / (end to the low spot). several are drawn (default 1.8,2.1,2.5,3; with --pen three round the likeliest)",
     )
-    q.add_argument("--turn", default="auto", help="degrees clockwise, or auto to level the line")
+    q.add_argument(
+        "--turn",
+        default="auto",
+        help="degrees clockwise, or auto to level the line. with --pen: turned that much further",
+    )
     q.add_argument("--cuts", help="times that split the path into rows: 1.2,2.0")
     q = add("audio", cmd_audio, "loudness, hits, silence, voice pitch, spectrogram")
     q.add_argument("--lufs", action="store_true")

@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from sightreel import pen_track
-from sightreel.pen_path import RATE, even, upright
+from sightreel.pen_path import RATE, even, on_a_line, upright
 
 
 def line(n=240, wide=4.0):
@@ -24,6 +24,13 @@ def test_upright_undoes_any_camera_angle(deg, squash):
     want, got = (q @ upright(q).T for q in (p, seen))
     want, got = want - want.mean(0), got - got.mean(0)
     assert (np.abs(want - got).max(0) < 0.02 * np.ptp(want, axis=0)).all()
+
+
+def test_on_a_line_takes_the_climb_out():
+    p = line()
+    t = np.arange(len(p)) / 60
+    q = on_a_line(p + np.c_[np.zeros(len(p)), 0.4 * p[:, 0]], t)
+    assert abs(np.polyfit(q[:, 0], q[:, 1], 1)[0]) < 0.05
 
 
 def test_even_handles_any_frame_rate():
