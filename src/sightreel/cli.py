@@ -64,6 +64,15 @@ def main():
     q.add_argument("--rows", type=int, default=14)
     q.add_argument("--min", type=float, default=0.55)
     q = add("pen", cmd_pen, "redraw what a hidden pen tip wrote, from two spots on the pen")
+    q.add_argument(
+        "--pen",
+        help="x0,y0,x1,y1,width on the frame at --start: from the end that shows, down to where the pen goes out of sight. follows the whole pen",
+    )
+    q.add_argument(
+        "--also",
+        action="append",
+        help="with --pen: TIME:x0,y0,x1,y1, where the pen is at another time, for when it gets lost",
+    )
     q.add_argument("--top", help="x,y,w,h around the pen's very end, on the frame at --start")
     q.add_argument(
         "--low",
@@ -76,8 +85,7 @@ def main():
     )
     q.add_argument(
         "--reach",
-        default="1.8,2.1,2.5,3",
-        help="how far along the pen the tip is: (end to tip) / (end to the low spot). several are drawn (default %(default)s)",
+        help="how far along the pen the tip is: (end to tip) / (end to the low spot). several are drawn (default 1.8,2.1,2.5,3; with --pen three round the likeliest)",
     )
     q.add_argument("--turn", default="auto", help="degrees clockwise, or auto to level the line")
     q.add_argument("--cuts", help="times that split the path into rows: 1.2,2.0")

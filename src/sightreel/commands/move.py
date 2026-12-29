@@ -6,10 +6,11 @@ import os
 import numpy as np
 from PIL import Image, ImageDraw
 
+from .. import pen_path, pen_track
 from ..changes import components
 from ..motion import camera, describe, flow, gray, ncc
+from ..pen import Spot, follow, level, smooth, soft, steady, turned
 from ..pen import curve as rounded
-from ..pen import follow, level, smooth, steady, turned
 from ..sheets import MAXPX, save, sheet
 from ..util import clock, compass, die, font, parse_time, turbo
 from ..video import parse_crop
@@ -445,6 +446,9 @@ def pen_line(path, t, label, W, s):
 
 def cmd_pen(v, a):
     """redraw what a hidden pen tip wrote, from two spots on the part of the pen that shows"""
+    if a.pen:
+        return cmd_whole_pen(v, a)
+    a.reach = a.reach or "1.8,2.1,2.5,3"
     s, e = time_range(v, a)
     d = v.outdir(a.out)
     i0, i1 = v.at(s), v.at(e - 1e-3)
@@ -557,6 +561,145 @@ def cmd_pen(v, a):
     path = os.path.join(d, f"pen_{tag}.csv")
     head = "time," + ",".join(f"x_{r:g},y_{r:g}" for r in reach)
     np.savetxt(path, np.stack(table, 1), delimiter=",", fmt="%.3f", header=head, comments="")
+    print(f"DATA {path}")
+
+
+def numbers(text, n, what):
+    try:
+        q = [float(x) for x in text.split(",")]
+    except ValueError:
+        q = []
+    if len(q) != n:
+        die(what)
+    return q
+
+
+def cmd_whole_pen(v, a):
+    """follow the whole visible pen, steady the camera and redraw the tip"""
+    s, e = time_range(v, a)
+    d = v.outdir(a.out)
+    i0, i1 = v.at(s), v.at(e - 1e-3)
+    if i1 - i0 < 8:
+        die("range is too short to hold writing")
+    pen = numbers(a.pen, 5, "--pen takes x0,y0,x1,y1,width")
+    also = []
+    for q in a.also or []:
+        at, _, q = q.partition(":")
+        also.append((parse_time(at), *numbers(q, 4, "--also takes TIME:x0,y0,x1,y1")))
+    t = v.pts[i0 : i1 + 1]
+    frames = lambda: (f for _, f in v.stream(i0, i1 + 1, v.W, v.H))
+    end, low, match = pen_track.track(frames, t, pen, also)
+    n = len(end)
+    t = t[:n]
+    end, low = (pen_track.mend(t, q, match) for q in (end, low))
+    # the background and the hand, followed in one more pass
+    pics, still, raw = {}, None, []
+    weak = [int(q) for q in np.argsort(match)[:40]]
+    show = []
+    for i in weak:
+        if len(show) < 3 and all(abs(t[i] - t[k]) > 0.25 for k in show):
+            show.append(i)
+    show = sorted(set(show) | set(np.linspace(0, n - 1, 6).round().astype(int).tolist()))
+    for i, f in enumerate(frames()):
+        if i >= n:
+            break
+        g = soft(gray(f))
+        if still is None:
+            boxes = (
+                [parse_crop(v, b) for b in a.still] if a.still else pen_track.quiet_spots(g, end, low, pen[4])
+            )
+            still = [Spot(g, b, 0.0 if a.still is None else 0.05) for b in boxes]
+        if i in show:
+            pics[i] = f.copy()
+        raw.append([q.step(g) for q in still])
+    raw = np.array(raw).reshape(n, -1, 2)
+    sure = [k for k, q in enumerate(still) if not q.edge and q.low > (0.6 if a.still else 0.75)]
+    group = sure if a.still else pen_track.moves_as_one(raw, sure)
+    if not a.still and len(group) < 3:  # two spots can agree by chance
+        group = []
+    camera = pen_track.still_camera(raw, group)
+    end_, low_ = (pen_track.put_back(q, camera) for q in (end, low))
+    print(f"followed {n} frames, {clock(t[0])}-{clock(t[-1])}")
+    k = int(match.argmin())
+    print(
+        f"pen match: middle {np.median(match):.2f}, worst {match[k]:.2f} at {clock(t[k])} (under 0.8 is not to be trusted: add --also with where the pen is at that time)"
+    )
+    shift = (
+        float(
+            np.ptp(
+                np.abs(raw[:, group].mean(1) @ np.array([1, 1j]) - raw[0, group].mean(0) @ np.array([1, 1j]))
+            )
+        )
+        if group
+        else 0.0
+    )
+    if len(group) < 2:
+        print(
+            "warning: no steady background found, so any movement of the camera is in the path too. if it moves, give two or more --still"
+        )
+    else:
+        print(f"camera taken out with {len(group)} background spots, it moved up to {shift:.0f} px")
+    c = 1.15 * max(float(np.hypot(*(low - end).T).max()), 60)
+    tiles = []
+    for i in show:
+        m = (end[i] + low[i]) / 2
+        w = int(min(2 * c, v.W, v.H))
+        x0, y0 = (int(np.clip(m[j] - w / 2, 0, q - w)) for j, q in ((0, v.W), (1, v.H)))
+        up = 420 / w
+        im = Image.fromarray(pics[i][y0 : y0 + w, x0 : x0 + w]).resize((420, 420), Image.LANCZOS)
+        dr = ImageDraw.Draw(im)
+        p, q = ((z - [x0, y0]) * up for z in (end[i], low[i]))
+        dr.line((*p, *q), fill=(90, 255, 90), width=1)
+        dr.ellipse((*(p - 7), *(p + 7)), outline=(255, 60, 60), width=2)
+        tiles.append((f"{clock(t[i])} match {match[i]:.2f}", im, None))
+    tag = f"{s:.2f}-{e:.2f}_{'-'.join(str(round(q)) for q in pen[:4])}"
+    report_image(*save(sheet(tiles, 3, 420, 420), d, f"pen_check_{tag}.png"))
+    print("  the red ring must sit on the pen's end and the green line run along the pen, in every picture")
+    # most pens are about 14 times as long as they are thick
+    span = float(np.median(np.hypot(*(low - end).T)))
+    likely = float(np.clip(14 * pen[4] / span, 1.2, 20))
+    reach = (
+        [float(q) for q in a.reach.split(",")] if a.reach else [round(likely * q, 1) for q in (0.7, 1, 1.4)]
+    )
+    print(f"the tip should be at a reach of about {likely:.1f}, going by the pen's width")
+    out, table = [], [t]
+    for r in reach:
+        tip = end_ + r * (low_ - end_)
+        g = pen_path.even(t, tip)
+        flat = tip @ (pen_path.upright(g) * [[1], [1]]).T if len(g) > 40 else tip
+        flat = flat - flat.mean(0)
+        k = min(1100 / max(1e-6, float(np.ptp(flat[:, 0]))), 300 / max(1e-6, float(np.ptp(flat[:, 1]))))
+        out.append(
+            pen_line(
+                smooth(flat), t, f"reach {r:g}, turned and stretched to look like writing on a line", 1240, k
+            )
+        )
+        table += [tip[:, 0], tip[:, 1]]
+    # drawings want the plain view: only sized, neither turned nor stretched
+    r = min(reach, key=lambda q: abs(math.log(q / likely)))
+    flat = end_ + r * (low_ - end_)
+    flat = smooth(flat - flat.mean(0))
+    k = min(1100 / max(1e-6, float(np.ptp(flat[:, 0]))), 420 / max(1e-6, float(np.ptp(flat[:, 1]))))
+    out.append(pen_line(flat, t, f"reach {r:g}, as the camera sees it, for drawings", 1240, k))
+    full = Image.new("RGB", (1240, sum(q.height for q in out)), "white")
+    y = 0
+    for q in out:
+        full.paste(q, (0, y))
+        y += q.height
+    report_image(*save(full, d, f"pen_{tag}.png"))
+    print(
+        "  the tip's path, blue early to red late, pale where the pen was fast (often in the air), small numbers = seconds"
+    )
+    path = os.path.join(d, f"pen_{tag}.csv")
+    head = "time," + ",".join(f"x_{r:g},y_{r:g}" for r in reach) + ",end_x,end_y,low_x,low_y,match"
+    np.savetxt(
+        path,
+        np.c_[np.stack(table, 1), end_, low_, match],
+        delimiter=",",
+        fmt="%.3f",
+        header=head,
+        comments="",
+    )
     print(f"DATA {path}")
 
 

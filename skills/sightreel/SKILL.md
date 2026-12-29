@@ -28,7 +28,7 @@ If the command isn't found, ask the user to install it: `uv tool install git+htt
 | `timeline` | every frame as a slice through one column and one row over time, change curve, loudness, spectrogram, all on one time axis | jumps, stutter, freezes, reversed motion, timing. `--col X --row Y` move the slices |
 | `motion` | arrows, time-coloured trail, speeds; camera pan, zoom and turn separated from things moving on their own | what moves, where to, how fast |
 | `track --box x,y,w,h` | one thing's position, speed, stops, jumps | paths, counts, exact timing. put the box tight on it at `--start` |
-| `pen --top x,y,w,h --low x,y,w,h --still x,y,w,h` | redraws what a pen wrote when its tip or the paper is out of sight | hidden writing, see below |
+| `pen --pen x0,y0,x1,y1,width` | redraws what a pen wrote when its tip or the paper is out of sight | hidden writing, see below |
 | `audio` | loudness, spectrogram, voice pitch, hits with type, silences, steady pulse, per-span voice table. `--lufs` for loudness by the broadcast standard | |
 | `check` | leads on faults, strongest first. Picture: stalls, there-and-back patches, lost frames, wrong order, backwards, blur, colour cast, mirrored, a frozen block, slow then rushing. Sound: cut to nothing, level or pitch steps that step back, beeps, stutter, echo, muffled | is something broken, and where to look |
 | `turns --box x,y,w,h` | how far and which way something round turns, turns per second | wheels, knobs, motors |
@@ -69,12 +69,15 @@ If the command isn't found, ask the user to install it: `uv tool install git+htt
 - Gaps in ms: `read` at full rate gives picture times, `audio` gives hit times. Subtract.
 
 ## Reading a pen whose tip is hidden
-Works when a good length of the pen shows. Don't guess from the frames: a pen's end hardly looks like the letters.
-1. `read` the frame at `--start` in large. Take `--top` tight on the pen's very end and `--low` on a mark as far down the pen as shows in every frame (print, a ring, a clip). Far apart is what makes the letters clean.
-2. Give 3 `--still` boxes on textured background, at least 60 px from the picture's edge when the camera moves.
-3. Look at `pen_check` first: the red rings must stay on their two spots. Then read `pen`. The right reach puts the letters on one line; run again around it (`--reach 2.3,2.5,2.7`) and use `--cuts` to leave out the pen settling before the first letter.
-4. When the camera faces the writer, the path is upside down: `--turn 180`.
-5. Say how sure you are. The path doesn't show when the pen was in the air, so pale fast lines may not be ink. If no reach gives letters, say you can't read it.
+Works for a pen, pencil, brush or stick whose tip or paper is out of sight. Don't guess from the frames: a pen's end hardly looks like the letters.
+1. `overview`, then `read` one frame in large where the pen shows well and the writing has not started. Crop in until you can point at pixels. Take five numbers off it: `x0,y0` the very end of the pen, on its middle line; `x1,y1` as far down the pen as shows in every frame, on its middle line; and its width. The width matters, the tool guesses the pen's hidden length from it.
+2. Run `pen CLIP --start T --end T2 --pen x0,y0,x1,y1,width`. Start just before the first stroke and end just after the last: reaching for the paper and leaving it are not writing. If the pen is reflected in glass or shown twice, take the sharper one.
+3. Open `pen_check`. The red ring must sit on the pen's end and the green line along the pen in every picture. Where it is off, or the worst match is under 0.8, add `--also T:x0,y0,x1,y1` with the pen's place at that time, more than once if needed. If a warning says the camera is in the path and it moves, add two or more `--still x,y,w,h` on background that nothing covers.
+4. Open `pen` and read the path letter by letter: tall letters, tails, loops, dots, gaps. Early is blue, late is red, and pale fast lines may be the pen in the air. The upper panels are turned and stretched to look like writing on a line. The right reach puts the letters on that line, so try `--reach` around the likeliest one. A reading that changes completely with a small change of the boxes is noise.
+5. A path that goes round and back over itself in place, and doesn't move on to one side, is a drawing, not writing. Look at the lowest panel, which shows the path as the camera sees it, and imagine it turned and tipped.
+6. Say how sure you are. If no reach gives letters, say you can't read it.
+
+The older way, two spots with `--top x,y,w,h --low x,y,w,h` and `--still`, still works. Use it when the pen has clear print far apart and `--pen` doesn't hold.
 
 ## Cost
 Images cost ceil(w/28) x ceil(h/28) tokens; each IMAGE line prints it. Typical: overview 2,700, read 1,900 to 2,600, timeline 1,750, motion 900, audio 700, track 650. Text output is usually under 1,000. In the blind tests a full fault check of an 8 second clip came to 5 to 8 images. For a cheap first look: `overview --frames 9 --budget 1200`.

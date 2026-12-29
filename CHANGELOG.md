@@ -3,6 +3,12 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- `pen --pen x0,y0,x1,y1,width` follows the whole visible part of a pen instead of two spots on it. It finds plain pens by
+  their colour and by where they stop, looks for steady background by itself, guesses the reach from the pen's width, and
+  turns the path level from any camera angle. `--top` and `--low` still work.
+
 ## [0.2.0] - 2026-12-28
 
 - `pen`: redraws what a hidden pen tip wrote, from two spots on the part of the pen that shows. Tested on one real clip so
