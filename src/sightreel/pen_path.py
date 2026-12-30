@@ -53,3 +53,14 @@ def on_a_line(path, t, ink=None):
     x = x - w @ x / w.sum()
     climb = (w * x) @ (y - w @ y / w.sum()) / ((w * x) @ x + 1e-9)
     return np.c_[path[:, 0], y - float(np.clip(climb, -1, 1)) * x]
+
+
+def reach_seen(t, end, low, points):
+    """[(reach, pixels beside the pen's line)] for places (time, x, y) where the tip showed"""
+    out = []
+    for at, x, y in points:
+        k = int(np.abs(t - at).argmin())
+        d = low[k] - end[k]
+        q = np.array([x, y], float) - end[k]
+        out.append((float(q @ d / (d @ d)), float(abs(q[0] * d[1] - q[1] * d[0]) / np.hypot(*d))))
+    return out

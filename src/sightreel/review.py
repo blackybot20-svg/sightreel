@@ -13,16 +13,27 @@ try:
 except ImportError:
     cv2 = None
 
-CHECK = """now go through EVERY sheet, picture by picture, and write one line for each action: who does what to what, then
-  wind-up    does something get ready before it goes, long and clear enough to read? is the important side of it to the camera?
-  release    a thing leaves the hand when the hand is fastest, along the hand's line, from where the hand is
-  flight     one arc, even speed changes; its size, shape, parts and spin carry on from picture to picture
-  contact    things touch: no gap, no sinking in. hands hold what they hold, feet stay where they stand, nothing cuts through anything
-  weight     heavy things start and stop slowly, light ones quickly; the one that is hit reacts at once and in the right direction
-  after      arms, body and cloth follow through and settle; nobody freezes in one picture
-  the rest   things that come, go, change number, look or side between two pictures without a reason; eyes and faces that don't follow
-then `lab.sheet` with a box, every frame, on each doubt. Report with times, worst first, and say which are measured and which are
-your judgement of the pictures."""
+CHECK = """now go through EVERY picture and write down, before you judge, each person, creature and thing in the film. Then one line for each:
+  carried by   what holds it up or carries it in every second? do they touch, with no gap, and does it go where its carrier goes
+               (rider and boat, load and gripper, feet and lift)? does what stands on a thing that moves move along?
+  joined to    line and rod, hand and handle, hinge and frame, wagon and wagon: joined in every picture? does a door turn about its hinge?
+  shape        arms, legs and stiff things keep their length and size, also between two far apart moments; knees and elbows bend the way
+               they can; ropes that pull are tight; rods, cloth and hair trail away from the pull or the travel
+  steps        does a foot that stands stay on its spot? does a body that travels take steps? arms swing against the legs, legs take turns
+  speed        a fall gets faster, a rise slower, a swing slows down at both ends, a free flight is one arc without a corner or a halt,
+               a bounce is lower than the one before. Heavy things start and STOP slowly: a car or train that arrives has to brake
+  cause        nothing moves before it is touched, and nothing moves by itself later; what is hit reacts at once, in the right direction;
+               a bounce needs a surface; a counterweight, a pulley, the other end of a lever goes the other way
+  contact      things touch without sinking in, nothing goes through anything, a thrown thing leaves the hand when the hand is fastest
+  pose         something gets ready before it goes; no limb snaps to another pose and back; nothing comes, goes or changes for no reason
+  twins        what comes in twos or more does the same: front and back wheel, both feet, all blades, all wagons, everyone's shadow
+               (is it there, on the same side, does it stay there when its owner turns?)
+  world        steam and smoke rise, water stays level and pours down, stirring turns the drink the same way, wheels turn the way it goes,
+               near things pass faster than far ones, what is in front stays in front
+always look closely, doubt or not: the feet and floor of who travels, every wheel and belt that runs, every hold, deep bends, shadows.
+look again at each doubt at every frame, large: `read FILE --start S --end E --fps 30 --crop x,y,w,h`. Report with times, worst first,
+and say which are measured and which are your judgement of the pictures. Exaggeration, held poses, squash and stretch are style:
+report only what a close look confirms. Timings of real walks, throws, jumps and lifts to compare with: movement.md in the skill."""
 
 
 def scan(v, i0, i1):
@@ -46,6 +57,7 @@ def scan(v, i0, i1):
         [],
         [],
     )
+    way = [np.eye(3)]
     for _, f in v.stream(i0, i1, W, H):
         g = cv2.cvtColor(f, cv2.COLOR_RGB2GRAY)
         if last is not None:
@@ -54,6 +66,7 @@ def scan(v, i0, i1):
                 P, P + F[::s, ::s].reshape(-1, 2), method=cv2.RANSAC, ransacReprojThreshold=1.0, maxIters=300
             )
             M = np.eye(3)[:2] if M is None else M
+            way.append(np.diag([1 / k, 1 / k, 1]) @ np.r_[M, [[0, 0, 1]]] @ np.diag([k, k, 1]))
             C = np.stack(
                 [M[0, 0] * xx + M[0, 1] * yy + M[0, 2] - xx, M[1, 0] * xx + M[1, 1] * yy + M[1, 2] - yy], 2
             )
@@ -99,6 +112,7 @@ def scan(v, i0, i1):
         grid=np.array([grid[0], *grid]),
         diff=np.array([diff[0] * 0, *diff]),
         k=k,
+        way=way,
     )
 
 
@@ -195,7 +209,7 @@ def close(v, base, M, n, path, fps, per=8):
     return out
 
 
-def beats(S, J, cuts, fps, most):
+def beats(S, J, cuts, fps, most, count=False):
     """[(first, last, [frames to show])]: a new picture whenever something has moved far enough, so fast actions come out whole"""
     n = len(S["own"])
     # how much of a new picture each frame is worth: a movement of 1.5 % of the frame's short side, or a change nothing explains
@@ -204,7 +218,9 @@ def beats(S, J, cuts, fps, most):
     w = np.where(S["wide"] > 0.6, w * 0.6, w)  # the whole picture rushes by: less to judge in each frame
     for i, *_ in J:  # a jump is shown with the frames around it
         w[max(0, i - 2) : i + 3] = 1.0
-    w = np.maximum(w, 1 / max(1.0, 0.7 * fps))
+    w = np.maximum(w, min(1.0, 6 / fps))  # slow mistakes need to be seen too: six pictures a second at least
+    if count:
+        return w.sum() + 2 * len(cuts) + 2
     if w.sum() > most:  # too long for the budget: quiet parts give way first
         lo, hi = 0.0, 1.0
         for _ in range(30):
@@ -247,20 +263,27 @@ def pages(B, S, per):
     return out
 
 
-def close_up(v, S, a, b):
-    """the part of the picture an action needs, in the picture's own proportions; the whole picture when the camera moves"""
-    full = (0.0, 0.0, float(v.W), float(v.H))
-    if S["cam"][a + 1 : b].sum() > 0.06:
-        return full
-    B = [q for q in S["box"][a + 1 : b] if q]
-    if not B:
-        return full
-    x0, x1, y0, y1 = min(q[0] for q in B), max(q[1] for q in B), min(q[2] for q in B), max(q[3] for q in B)
-    k = max((x1 - x0) / v.W, (y1 - y0) / v.H) * 1.3 + 0.06
-    if k > 0.8:
-        return full
-    k = max(k, 0.4)
-    w, h = v.W * k, v.H * k
+def busy(v, S, a, b):
+    """x0, x1, y0, y1: the part of the picture in which things happen between two frames"""
+    E = np.maximum(np.minimum(S["diff"][a + 1 : b], 40) - 3, 0)
+    if len(E) < 2 or not E.any():
+        return 0.0, float(v.W), 0.0, float(v.H)
+    E = (E**0.7).sum(0)  # a small thing that moves all the time counts beside a big one that moved once
+    lim = []
+    for along, size in ((E.sum(0), v.W), (E.sum(1), v.H)):
+        c = np.cumsum(along) / along.sum()
+        n = len(along)
+        lim += [np.searchsorted(c, 0.015) / n * size, (np.searchsorted(c, 0.985) + 1) / n * size]
+    return tuple(float(q) for q in lim)
+
+
+def close_up(v, S, a, b, shape):
+    """that part with some air around it, in the proportions that all pictures of this film get"""
+    x0, x1, y0, y1 = busy(v, S, a, b)
+    w, h = (x1 - x0) * 1.12 + 0.04 * v.W, (y1 - y0) * 1.12 + 0.04 * v.H
+    w = max(w, h * shape, 0.3 * v.W)
+    w = min(w, v.W, v.H * shape)
+    h = w / shape
     return (
         float(np.clip((x0 + x1 - w) / 2, 0, v.W - w)),
         float(np.clip((y0 + y1 - h) / 2, 0, v.H - h)),
@@ -269,13 +292,12 @@ def close_up(v, S, a, b):
     )
 
 
-def draw(v, page, base, J, path, cols, width):
+def draw(v, page, base, J, path, cols, width, h):
     """one sheet. A red frame and ring: a measured jump, look at the picture before it and this one"""
     ids = [(base + i, k) for k, (_, _, p, _) in enumerate(page) for i in p]
-    h = round(width * v.H / v.W)
     got = {}
     for k, (_, _, p, c) in enumerate(page):
-        box = None if c[2] >= v.W - 1 else tuple(int(q) for q in c)
+        box = tuple(int(q) for q in c)
         got.update({(i, k): q for i, q in v.grab(sorted({base + i for i in p}), width, h, box)})
     rows = -(-len(ids) // cols)
     im = Image.new("RGB", (cols * (width + 4), rows * (h + 4)), (24, 24, 28))
@@ -298,7 +320,113 @@ def draw(v, page, base, J, path, cols, width):
     return tokens(*im.size)
 
 
-def review(v, s, e, out, budget=20000):
+def paths(v, i0, i1, S, cuts, out):
+    """one picture for every second and a half or so: where the parts of everything that moves went, a dot for every frame,
+    blue first and red last, the camera's own move taken out"""
+    k = 480 / max(v.W, v.H)
+    W, H = max(2, round(v.W * k)), max(2, round(v.H * k))
+    span = max(8, round(1.6 * v.fps))
+    wins = []
+    for a, b in zip([0, *cuts], [*cuts, i1 - i0]):
+        n = max(1, round((b - a) / span))
+        e = np.linspace(a, b, n + 1).round().astype(int)
+        wins += [(int(p), int(q)) for p, q in zip(e, e[1:]) if q - p >= 5]
+    lk = dict(winSize=(15, 15), maxLevel=3)
+    ramp = cv2.applyColorMap(np.linspace(20, 235, 256).astype(np.uint8)[None], cv2.COLORMAP_TURBO)[0][:, ::-1]
+    tiles, times = [], []
+    f = font(14)
+    size = (740, round(740 * v.H / v.W)) if v.W >= v.H else (368, round(368 * v.H / v.W))
+    for a, b in wins:
+        G = [cv2.cvtColor(q, cv2.COLOR_RGB2GRAY) for _, q in v.stream(i0 + a, i0 + b, W, H)]
+        n = len(G)
+        mid = n // 2
+        # from every frame of this stretch to the middle one, by the camera alone (source pixels)
+        to = [np.eye(3)] * n
+        for i in range(mid + 1, n):
+            to[i] = to[i - 1] @ S["way"][a + i]
+        for i in range(mid - 1, -1, -1):
+            to[i] = to[i + 1] @ np.linalg.inv(S["way"][a + i + 1])
+        T = []
+        for start in range(0, n - 4, max(3, round(0.25 * v.fps))):
+            free = np.full((H, W), 255, np.uint8)
+            for t0, P in T:
+                if t0 <= start < t0 + len(P):
+                    cv2.circle(free, tuple(int(q) for q in P[start - t0]), 7, 0, -1)
+            # only where something moves by itself soon after
+            move = np.linalg.norm(S["grid"][a + start + 1 : a + start + 6], axis=3).max(0) > 0.6
+            move = cv2.dilate(
+                cv2.resize(move.astype(np.uint8), (W, H), interpolation=cv2.INTER_NEAREST), np.ones((15, 15))
+            )
+            p = cv2.goodFeaturesToTrack(G[start], 90, 0.02, 7, mask=free * move)
+            if p is None:
+                continue
+            L = [p[:, 0]]
+            ok = np.ones(len(p), bool)
+            end = np.full(len(p), n - start)
+            for i in range(start + 1, n):
+                q, st, _ = cv2.calcOpticalFlowPyrLK(G[i - 1], G[i], L[-1][:, None], None, **lk)
+                back, s2, _ = cv2.calcOpticalFlowPyrLK(G[i], G[i - 1], q, None, **lk)
+                good = (st[:, 0] > 0) & (s2[:, 0] > 0) & (np.linalg.norm(back[:, 0] - L[-1], axis=1) < 1.2)
+                end[ok & ~good] = i - start
+                ok &= good
+                L.append(q[:, 0])
+                if not ok.any():
+                    break
+            L = np.array(L)
+            T += [(start, L[: end[j], j]) for j in range(len(p)) if min(end[j], len(L)) >= 5]
+        real = []
+        for t0, P in T:
+            Q = np.array(
+                [(lambda z: z[:2] / z[2])(to[t0 + i] @ [x / k, y / k, 1]) for i, (x, y) in enumerate(P)]
+            )
+            reach = np.ptp(Q, axis=0).max()
+            if reach > 0.022 * max(v.W, v.H):
+                real.append((len(Q), reach, t0, Q))
+        real.sort(key=lambda q: -(q[0] * min(q[1], 0.25 * v.W)))
+        pick = []
+        for q in real:
+            c = q[3][len(q[3]) // 2]
+            if all(
+                np.hypot(*(c - r[3][len(r[3]) // 2])) > 0.028 * max(v.W, v.H) or abs(q[2] - r[2]) > n * 0.4
+                for r in pick
+            ):
+                pick.append(q)
+            if len(pick) >= 42:
+                break
+        z = size[0] / v.W
+        im = v.grab([i0 + a + mid], *size)[0][1].astype(np.float32)
+        im = (0.45 * (0.6 * im.mean(2, keepdims=True) + 0.4 * im) + 60).clip(0, 255).astype(np.uint8).copy()
+        for _, _, t0, Q in pick:
+            Q = Q * z
+            for i in range(len(Q)):
+                c = tuple(int(x) for x in ramp[int(255 * (t0 + i) / max(1, n - 1))])
+                if i:
+                    cv2.line(
+                        im, tuple(np.int32(Q[i - 1] * 8)), tuple(np.int32(Q[i] * 8)), c, 1, cv2.LINE_AA, 3
+                    )
+                cv2.circle(im, tuple(np.int32(Q[i] * 8)), 16, c, -1, cv2.LINE_AA, 3)
+        t = Image.fromarray(im)
+        d = ImageDraw.Draw(t)
+        s = f"{v.pts[i0 + a]:.2f} to {v.pts[i0 + a + n - 1]:.2f}"
+        d.rectangle((0, 0, d.textlength(s, font=f) + 6, 18), fill=(0, 0, 0))
+        d.text((3, 1), s, fill=(255, 235, 120), font=f)
+        tiles.append(t)
+        times.append((float(v.pts[i0 + a]), float(v.pts[i0 + a + n - 1])))
+    cols = 2 if v.W >= v.H else 4
+    per = cols * max(1, 1500 // (size[1] + 4))
+    res = []
+    for p in range(0, len(tiles), per):
+        part = tiles[p : p + per]
+        im = Image.new("RGB", (cols * (size[0] + 4), -(-len(part) // cols) * (size[1] + 4)), (24, 24, 28))
+        for q, t in enumerate(part):
+            im.paste(t, (q % cols * (size[0] + 4), q // cols * (size[1] + 4)))
+        name = os.path.join(out, f"paths-{p // per + 1:02d}.png")
+        im.save(name)
+        res.append((name, tokens(*im.size), times[p][0], times[min(len(times), p + per) - 1][1]))
+    return res
+
+
+def review(v, s, e, out, budget=24000, trails=False):
     i0, i1 = v.at(s), v.at(e - 1e-6) + 1
     from .lab import Film
 
@@ -308,23 +436,31 @@ def review(v, s, e, out, budget=20000):
     J = [j for j in jumps(S, cuts) if S["wide"][j[0]] < 0.6]
     M = moments(S, J, cuts, v.fps, e - s, v.W, v.H)
     near = close(v, i0, M, i1 - i0, os.path.join(out, "close-{:02d}.png"), v.fps)
-    budget = max(6000, budget - sum(q[1] for q in near))
-    tall = v.H > v.W
-    cols, width = (10, 148) if tall else (6, 246)
-    h = round(width * v.H / v.W)
-    rows = max(2, min(9, 1340 // (h + 4)))
-    one = tokens(cols * (width + 4), rows * (h + 4))
-    per = cols * rows
-    most = max(per, int(budget / one * per * 0.9))
+    ways = paths(v, i0, i1, S, cuts, out) if trails else []
+    budget = max(6000, budget - sum(q[1] for q in near + ways))
+    # one shape for all pictures, by where things happen in the film; then the biggest that still fit
+    first = beats(S, J, cuts, v.fps, 1e9)
+    B = [busy(v, S, a, b) for a, b, _ in first]
+    shape = max(q[1] - q[0] for q in B) / max(1.0, max(q[3] - q[2] for q in B))
+    shape = float(np.clip(shape, min(0.6, v.W / v.H), max(1.78, v.W / v.H)))
+    need = beats(S, J, cuts, v.fps, 1e9, True)
+    for cols in range(3, 13):
+        width = 1500 // cols - 4
+        h = round(width / shape)
+        rows = max(1, min(9, 1340 // (h + 4)))
+        per = cols * rows
+        most = max(per, int(budget / tokens(cols * (width + 4), rows * (h + 4)) * per * 0.92))
+        if need <= most or width < 210 * min(1.0, shape) ** 0.5 + 30:
+            break
     P = [
-        [(*q, close_up(v, S, q[0], q[1])) for q in page]
+        [(*q, close_up(v, S, q[0], q[1], shape)) for q in page]
         for page in pages(beats(S, J, cuts, v.fps, most), S, per)
     ]
     marks = {i0 + i: at for i, _, at in J}
     res = []
     for n, page in enumerate(P):
         p = os.path.join(out, f"review-{n + 1:02d}.png")
-        cost = draw(v, page, i0, marks, p, cols, width)
+        cost = draw(v, page, i0, marks, p, cols, width, h)
         a, b = page[0][0], page[-1][1]
         res.append(
             (
@@ -336,4 +472,4 @@ def review(v, s, e, out, budget=20000):
             )
         )
     shown = sum(len(q[2]) for page in P for q in page)
-    return res, near, len(M), shown, i1 - i0
+    return res, near, len(M), ways, shown, i1 - i0

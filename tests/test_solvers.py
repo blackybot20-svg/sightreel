@@ -3,6 +3,7 @@ import wave
 
 import numpy as np
 import pytest
+from PIL import Image
 
 cv2 = pytest.importorskip("cv2")
 pytest.importorskip("scipy")
@@ -150,3 +151,28 @@ def test_same_sound_and_sheet(tmp_path):
     assert "6 pictures" in lab.sheet(
         f, (0, 1, 0.5), [(0, 0, 100, 100), (100, 0, 100, 100)], tmp_path / "x.png"
     )
+
+
+def test_a_close_look_rides_along_with_a_moving_thing(tmp_path):
+    frames = []
+    for i in range(30):
+        im = np.full((180, 320, 3), 90, np.uint8)
+        cv2.circle(im, (40 + 8 * i, 100), 12, (230, 40, 40), -1)
+        frames.append(im)
+    f = save(tmp_path / "m.mp4", frames)
+    out = tmp_path / "follow.png"
+    # 0.40 and 0.41 are the same frame: it is shown once
+    said = lab.sheet(
+        f,
+        [0.2, 0.4, 0.41, 0.8],
+        (0, 0, 60, 60),
+        out,
+        cols=3,
+        width=60,
+        follow=[(0, 40, 100), (0.8, 232, 100)],
+    )
+    assert "3 pictures" in said
+    im = np.asarray(Image.open(out).convert("RGB")).astype(int)
+    for c in range(3):
+        x = im[25:35, c * 62 + 25 : c * 62 + 35].mean((0, 1))
+        assert x[0] > 170 and x[1] < 100

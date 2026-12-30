@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from sightreel import pen_track
-from sightreel.pen_path import RATE, even, on_a_line, upright
+from sightreel.pen_path import RATE, even, on_a_line, reach_seen, upright
 
 
 def line(n=240, wide=4.0):
@@ -91,3 +91,11 @@ def test_mend_bridges_a_short_loss():
     bad[8:11] += 50
     m[8:11] = 0.3
     assert np.abs(pen_track.mend(t, bad, m) - p).max() < 1e-9
+
+
+def test_reach_is_measured_where_the_tip_shows():
+    t = np.arange(5) / 30
+    end = np.stack([np.arange(5.0), np.zeros(5)], 1)
+    low = end + [30, 40]
+    (r, off), (_, side) = reach_seen(t, end, low, [(2 / 30, 2 + 75, 100), (2 / 30, 2 + 75 + 8, 100 - 6)])
+    assert abs(r - 2.5) < 1e-9 and off < 1e-9 and abs(side - 10) < 1e-9
