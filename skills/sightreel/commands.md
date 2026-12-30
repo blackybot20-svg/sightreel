@@ -23,7 +23,7 @@
 | `pen --pen x0,y0,x1,y1,width` | redraws what a pen wrote when its tip or the paper is out of sight | hidden writing, see [pen.md](pen.md) |
 | `audio` | every sound by itself: exact start and stop, level, shape, pitch, names (521 kinds, guesses); hits that sound alike with count and rhythm; speech spans, voice table, silences, steady pulse, spectrogram. `--close` draws each sound, `--among "a,b,c"` scores options, `--lufs` for loudness by the broadcast standard | what is heard, when, how often |
 | `hear FILE WHAT` | drop height, filling level, turning speed and knocks, passing speed, echo, clock beat, faint background | measuring with sound |
-| `review` | the story on dense sheets, every sudden moment close up frame by frame, measured jumps ringed in red, and a list to judge by. `--budget` tokens for all sheets | movement in animations, games, generated video: [movement.md](movement.md) |
+| `review` | the story on dense sheets zoomed to the action, every sudden moment close up frame by frame, `--paths` for where everything went, measured jumps ringed in red, and a list to judge by. `--budget` tokens for all sheets | movement in animations, games, generated video: [movement.md](movement.md) |
 | `check` | leads on faults, strongest first. Picture: stalls, there-and-back patches, lost frames, wrong order, backwards, blur, colour cast, mirrored, a frozen block, slow then rushing. Sound: cut to nothing, level or pitch steps that step back, beeps, stutter, echo, muffled | is something broken, and where to look |
 | `turns --box x,y,w,h` | how far and which way something round turns, turns per second | wheels, knobs, motors |
 | `count --box x,y,w,h` | how often one spot goes on and off, with times | lamps, flashes, taps |

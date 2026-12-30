@@ -245,7 +245,10 @@ def main():
         cmd_review,
         "movement in an animation, game clip or generated video: every action shown densely, jumps marked, a list to judge by",
     )
-    q.add_argument("--budget", type=int, default=20000, help="tokens for all sheets together")
+    q.add_argument("--budget", type=int, default=24000, help="tokens for all sheets together")
+    q.add_argument(
+        "--paths", action="store_true", help="also draw where the parts of everything that moves went"
+    )
     q = add(
         "check",
         cmd_check,

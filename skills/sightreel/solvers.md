@@ -28,5 +28,5 @@ For every part (start, end) the boxes in order of how well movement, and above a
 ## lab.same_sound(film, known, asked)
 `known`: [(start, end, name)], `asked`: [(start, end)]. The names for each asked sound, nearest first. Who speaks is surer than which word: when the two nearest are within 10 %, compare the spectrograms (`audio --close`) or how the word begins and ends.
 
-## lab.sheet(film, times, boxes, "sheet.png", cols=, width=, names=)
-times: a list, or (start, end, step). One box: tiles in reading order. A list of boxes: one row for each.
+## lab.sheet(film, times, boxes, "sheet.png", cols=, width=, names=, follow=)
+times: a list, or (start, end, step). One box: tiles in reading order. A list of boxes: one row for each. `follow=[(time, x, y), ...]`: the box rides along with a thing whose middle you read off at a few times (a wheel, a hand, a flying pan).

@@ -127,16 +127,17 @@ def plot(series, path, marks=()):
     return path
 
 
-def sheet(path, times, boxes=None, out="sheet.png", cols=None, width=None, names=None):
+def sheet(path, times, boxes=None, out="sheet.png", cols=None, width=None, names=None, follow=None):
     """many small pictures on one sheet, the time on each. times: a list, or (start, end, step). boxes: none (whole frame), one box
-    (x, y, w, h), or a list of boxes: then every box is a row and every time a column"""
+    (x, y, w, h), or a list of boxes: then every box is a row and every time a column. follow: [(time, x, y), ...], a few places
+    of a thing that moves: the one box then rides along with it, in a straight line from place to place"""
     from ..latest import resolve
     from ..video import Video
 
     v = Video(resolve(str(path)))
     if isinstance(times, tuple) and len(times) == 3:
         times = np.arange(times[0], times[1] + 1e-6, times[2])
-    ids = [v.at(float(t)) for t in times]
+    ids = list(dict.fromkeys(v.at(float(t)) for t in times))  # times closer than two frames: each frame once
     rows = boxes is not None and np.ndim(boxes) == 2
     B = (
         [tuple(int(q) for q in b) for b in boxes]
@@ -151,7 +152,15 @@ def sheet(path, times, boxes=None, out="sheet.png", cols=None, width=None, names
         x, y = max(0, b[0]), max(0, b[1])
         b = (x, y, max(8, min(b[2], v.W - x)), max(8, min(b[3], v.H - y)))
         h = max(8, round(width * b[3] / b[2]))
-        got = dict(v.grab(ids, width, h, b))
+        if follow is None:
+            got = dict(v.grab(ids, width, h, b))
+        else:
+            t, px, py = np.array(sorted(follow), float).T
+            got = {}
+            for i in ids:
+                c = (np.interp(v.pts[i], t, q) for q in (px, py))
+                x, y = (int(np.clip(q - s / 2, 0, m - s)) for q, s, m in zip(c, b[2:], (v.W, v.H)))
+                got.update(v.grab([i], width, h, (x, y, b[2], b[3])))
         for i in ids:
             im = Image.fromarray(got[i])
             d = ImageDraw.Draw(im)
