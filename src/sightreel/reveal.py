@@ -57,8 +57,18 @@ def misfit(F, d):
     return s / max(1, len(F) - 1)
 
 
-def together(maps):
-    """a shape that wanders over the picture would smear: moves every map onto the middle one where that fits clearly better"""
+def sharp(maps, soft=0):
+    """how much stands out in the mean of these maps, the edges of the picture left out. soft: blurred first, so grain doesn't count"""
+    m = np.mean(maps, 0)
+    if soft:
+        m = cv2.GaussianBlur(m, (0, 0), soft)
+    rim = max(4, round(0.05 * min(m.shape)))
+    return float(m[rim:-rim, rim:-rim].std())
+
+
+def together(maps, solid=False):
+    """a shape that wanders over the picture would smear: moves every map onto the middle one where that fits clearly better.
+    solid: go by the outline alone, not by the grain inside, which may stand still while the outline wanders over it"""
     mid = len(maps) // 2
     h, w = maps[mid].shape
     k = 240 / max(h, w)
@@ -66,6 +76,11 @@ def together(maps):
     small = [cv2.resize(m, size, interpolation=cv2.INTER_AREA) for m in maps]
     rim = max(3, round(0.03 * min(size)))
     small = [q[rim:-rim, rim:-rim] for q in small]  # the edges of the picture never fit
+    if solid:
+        for i, q in enumerate(small):
+            q = cv2.GaussianBlur(q, (0, 0), 2.5)
+            lo, hi = np.percentile(q, [30, 98])
+            small[i] = np.clip((q - lo) / max(hi - lo, 1e-6) * 3 - 1, 0, 1).astype(np.float32)
     window = cv2.createHanningWindow(small[0].shape[::-1], cv2.CV_32F)
     like = lambda a, b: float(np.corrcoef(a.ravel(), b.ravel())[0, 1])
     out, last = list(maps), {mid: (0.0, 0.0)}
@@ -84,8 +99,6 @@ def together(maps):
             if max(abs(x), abs(y)) > 0.7:
                 M = np.float32([[1, 0, x / k], [0, 1, y / k]])
                 out[i] = cv2.warpAffine(maps[i], M, (w, h), borderMode=cv2.BORDER_REPLICATE)
-    rim = max(4, round(0.05 * min(h, w)))
-    sharp = lambda q: float(np.mean(q, 0)[rim:-rim, rim:-rim].std())
     return out if sharp(out) > 1.1 * sharp(maps) else maps
 
 
@@ -109,14 +122,26 @@ def reveal(v, i0, i1, crop=None, part=8):
             return misfit(P, ground), None
         return misfit(P, ground) - misfit(P, shape), shape
 
-    maps, steps = [], []
-    for (m, shape), L in zip(side_by_side(one, zip(parts, found)), found):
-        soft = max(1.5, min(w, h) / 220)
-        m = cv2.GaussianBlur(m, (0, 0), soft)
-        if maps and float((m * maps[0]).mean() - m.mean() * maps[0].mean()) < 0:
-            m = -m  # ground and shape changed places
-        maps.append(m)
-        steps.append((L[0], shape))
-    m = np.mean(together(maps), 0)
+    def smooth(maps, soft):
+        out = []
+        for m in maps:
+            m = cv2.GaussianBlur(m, (0, 0), soft)
+            if out and float((m * out[0]).mean() - m.mean() * out[0].mean()) < 0:
+                m = -m  # ground and shape changed places
+            out.append(m)
+        return out
+
+    soft = max(1.5, min(w, h) / 220)
+    done = side_by_side(one, zip(parts, found))
+    steps = [(L[0], shape) for (_, shape), L in zip(done, found)]
+    maps = smooth([m for m, _ in done], soft)
+    best = together(maps)
+    # a shape that wanders fast smears within one part already: the same again from every two steps
+    pairs = [(P[i : i + 3], L) for P, L in zip(parts, found) for i in range(0, len(P) - 2, 2)]
+    if len(pairs) > len(parts):
+        fine = together(smooth([m for m, _ in side_by_side(one, pairs)], 1.5 * soft), solid=True)
+        if sharp(fine, 3 * soft) > 1.05 * sharp(best, 3 * soft):
+            best = fine
+    m = np.mean(best, 0)
     lo, hi = np.percentile(m, [2, 98])
     return np.clip((m - lo) / max(hi - lo, 1e-6) * 255, 0, 255).astype(np.uint8), steps

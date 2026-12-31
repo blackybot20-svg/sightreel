@@ -21,6 +21,10 @@ def run(cmd):
     except FileNotFoundError:
         die(f"{cmd[0]} is not installed or not on PATH. Install FFmpeg 5.1 or newer, then try again")
     if p.returncode:
+        if b"moov atom not found" in p.stderr:
+            die(
+                f"{cmd[-1]} is not a whole video: empty, cut off, or still being saved. Copy or download it again"
+            )
         die(f"{cmd[0]} failed: {p.stderr.decode(errors='replace').strip()[-400:]}")
     return p.stdout
 

@@ -3,6 +3,15 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [0.4.1] - 2026-12-31
+
+- `reveal` reads words that wander fast over the picture, which came out as a smear before. 20 new home-made clips are readable now
+  (one word each; before this version 15 of the first 16 were), still none made by somebody else.
+- `reveal` takes more seconds by itself when a video has few pictures a second.
+- `track` on a single frame says that the range is too short instead of crashing.
+- An empty or cut-off file is named as such, and `info` says when pixels are not square. Tried on 25 odd files: rotated, HDR,
+  variable and very high frame rates, one frame long, no sound, broken.
+
 ## [0.4.0] - 2026-12-31
 
 - `reveal` reads a word or shape hidden in moving noise, which no single picture holds: the noise inside it goes another way than the
