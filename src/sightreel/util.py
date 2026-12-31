@@ -1,9 +1,11 @@
 """Small helpers shared by every module."""
 
+import collections
 import math
 import os
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import ImageFont
@@ -21,6 +23,27 @@ def run(cmd):
     if p.returncode:
         die(f"{cmd[0]} failed: {p.stderr.decode(errors='replace').strip()[-400:]}")
     return p.stdout
+
+
+def beside(work):
+    """starts work in a thread of its own; .result() waits for what it gives"""
+    ex = ThreadPoolExecutor(1)
+    job = ex.submit(work)
+    ex.shutdown(wait=False)
+    return job
+
+
+def side_by_side(work, jobs, workers=None):
+    """[work(*job) for job in jobs], a few at once. jobs is read only a little ahead, so a long video never sits in memory"""
+    workers = workers or max(1, min(4, os.cpu_count() or 1))
+    out, wait = [], collections.deque()
+    with ThreadPoolExecutor(workers) as ex:
+        for q in jobs:
+            wait.append(ex.submit(work, *q))
+            if len(wait) > 4 * workers:
+                out.append(wait.popleft().result())
+        out += [q.result() for q in wait]
+    return out
 
 
 def font(size):

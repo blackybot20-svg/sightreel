@@ -41,7 +41,9 @@ def sound(v, a=None, b=None):
     if not v.audio:
         return None
     if a is None or v.dur < 120 or b - a > 0.5 * v.dur or v.dur > 1e8:
-        return Sound(v.path)
+        if not hasattr(v, "sound"):
+            v.sound = Sound(v.path)
+        return v.sound
     return Sound(v.path, (max(0.0, a - 3), min(v.dur, b + 3), v.dur))
 
 

@@ -91,18 +91,28 @@ def pitch_steps(snd):
     cs = np.concatenate([np.zeros((1, Q.shape[1])), np.cumsum(Q, 0)])
     st = max(1, int(0.012 * fr))
     hit = []
-    for i in range(W + g, n - W - g, st):
-        a, b = (cs[i - g] - cs[i - g - W]) / W, (cs[i + g + W] - cs[i + g]) / W
-        a, b = np.maximum(a, 0), np.maximum(b, 0)
-        if a.std() < 0.12 or b.std() < 0.12:
+    at = np.arange(W + g, n - W - g, st)
+    for i in np.array_split(at, len(at) // 4000 + 1) if len(at) else []:  # all at once, a part at a time
+        a = np.maximum((cs[i - g] - cs[i - g - W]) / W, 0)
+        b = np.maximum((cs[i + g + W] - cs[i + g]) / W, 0)
+        on = (a.std(1) >= 0.12) & (b.std(1) >= 0.12)
+        i, a, b = i[on], a[on], b[on]
+        if not len(i):
             continue
-        cc = lambda s_: float(
-            np.corrcoef(a[max(0, -s_) : len(a) - max(0, s_)], b[max(0, s_) : len(b) - max(0, -s_)])[0, 1]
-        )
-        r0 = max(cc(-1), cc(0), cc(1))
-        r, s_ = max((cc(z), z) for z in range(-24, 25) if abs(z) > 3)
-        if r > 0.62 and r - r0 > 0.3:
-            hit.append((r - r0, i / fr, s_ / 3))
+
+        def alike(z):
+            """how well the pattern before fits the one after, moved by z thirds of a semitone"""
+            p, q = a[:, max(0, -z) : a.shape[1] - max(0, z)], b[:, max(0, z) : b.shape[1] - max(0, -z)]
+            p, q = p - p.mean(1, keepdims=True), q - q.mean(1, keepdims=True)
+            c = (p * q).sum(1) / np.sqrt((p * p).sum(1)) / np.sqrt((q * q).sum(1))
+            return np.clip(np.nan_to_num(c, nan=-1), -1, 1)
+
+        r0 = np.max([alike(z) for z in (-1, 0, 1)], 0)
+        far = [z for z in range(-24, 25) if abs(z) > 3]
+        R = np.array([alike(z) for z in far])
+        k, r = R.argmax(0), R.max(0)
+        for j in np.flatnonzero((r > 0.62) & (r - r0 > 0.3)):
+            hit.append((float(r[j] - r0[j]), float(i[j] / fr), far[k[j]] / 3))
     for z in sorted(hit, reverse=True):
         if all(abs(z[1] - o["t"]) > 0.3 for o in out if "tones shift" in o["what"]):
             out.append(dict(t=z[1], what=f"all tones shift {z[2]:+.1f} semitones together", s=30 * z[0]))

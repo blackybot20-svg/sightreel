@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 
 from ..layers import UP, agree, as_runs, falling, lines, merged, places, profile, read_weave, steady_view
 from ..order import Wrong, work_out
+from ..reveal import reveal
 from ..sheets import MAXPX, save
 from ..util import clock, die, font, parse_time
 from ..video import parse_crop
@@ -240,4 +241,34 @@ def show_falls(v, a, span, boxes):
     report_image(*save(im, v.outdir(a.out), f"falls_{v.pts[i0]:.2f}-{v.pts[i1]:.2f}.png"))
     print(
         "each level line is one layer held in place; it ends where the mark stands. check a few by eye before you use the list"
+    )
+
+
+def cmd_reveal(v, a):
+    """a word or a shape in moving noise, which no single picture holds"""
+    s, e = time_range(v, a)
+    crop = parse_crop(v, a.crop)
+    e = min(e, s + a.seconds)
+    i0, i1 = v.at(s), v.at(e - 1e-6) + 1
+    im, found = reveal(v, i0, i1, crop)
+    say = lambda d: f"{d[1]:+.1f},{d[0]:+.1f}"
+    ground, shape = found[len(found) // 2]
+    print(f"{i1 - i0} frames from {clock(v.pts[i0])} on. steps from frame to frame as x,y in px:")
+    print(
+        f"  the ground slides by {say(ground)}, "
+        + (
+            f"something else by {say(shape)}"
+            if shape
+            else "nothing else slides as one: the picture shows where that step does not fit"
+        )
+    )
+    if ground[2] < 30:
+        print("  no clear step at all: this is probably not a shape in moving noise")
+    im = Image.fromarray(im)
+    k = min(1.0, 760 / max(im.size))
+    im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+    report_image(*save(im, v.outdir(a.out), f"reveal_{s:.2f}.png"))
+    print(
+        "what goes another way than the ground stands out from it, bright or dark. thin bright outlines only, or streaks all over:"
+        " nothing is hidden here, or it moves with the ground. screen recording: --crop to the video. unclear: another --start"
     )

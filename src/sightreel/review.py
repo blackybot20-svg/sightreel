@@ -1,12 +1,16 @@
 """A film cut into its actions, each shown densely enough to judge the movement, with the jumps that can be measured."""
 
+import itertools
 import os
+import threading
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .sheets import tokens
-from .util import die, font
+from .sheets import tokens, write
+from .util import die, font, side_by_side
 
 try:
     import cv2
@@ -36,71 +40,82 @@ Style is not a fault: exaggeration, held poses, squash and stretch, simple drawi
 
 
 def scan(v, i0, i1):
+    """what `look` finds, kept on disk: review, things and a second look at the same film need it too"""
+    cache = os.path.join(v.outdir(), f"moves1-{i0}-{i1}.npz")
+    try:
+        with np.load(cache) as z:
+            S = {k: z[k] for k in z.files}
+    except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
+        S = look(v, i0, i1)
+        part = f"{cache}.{os.getpid()}.npz"
+        np.savez(part, **{**S, "box": np.array([b or [np.nan] * 4 for b in S["box"]], float)})
+        os.replace(part, cache)
+        return S
+    S["k"] = float(S["k"])
+    S["at"] = [tuple(q) for q in S["at"]]
+    S["box"] = [None if np.isnan(q[0]) else tuple(q) for q in S["box"]]
+    S["way"] = list(S["way"])
+    return S
+
+
+def look(v, i0, i1):
     """per frame: how fast things move by themselves, how fast the camera, and what no movement explains (a jump)"""
     if cv2 is None:
         die("review needs two more packages: pip install 'sightreel[lab]'")
     k = 270 / min(v.W, v.H)
     W, H = max(2, round(v.W * k)), max(2, round(v.H * k))
-    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
     yy, xx = np.mgrid[:H, :W].astype(np.float32)
     s = 6
     P = np.c_[xx[::s, ::s].ravel(), yy[::s, ::s].ravel()]
-    last, own, cam, miss, at, box, wide, grid, diff = (
-        None,
-        [0.0],
-        [0.0],
-        [0.0],
-        [(0, 0)],
-        [None],
-        [0.0],
-        [],
-        [],
-    )
-    way = [np.eye(3)]
-    for _, f in v.stream(i0, i1, W, H):
-        g = cv2.cvtColor(f, cv2.COLOR_RGB2GRAY)
-        if last is not None:
-            F = dis.calc(g, last, None)
-            M, _in = cv2.estimateAffinePartial2D(
-                P, P + F[::s, ::s].reshape(-1, 2), method=cv2.RANSAC, ransacReprojThreshold=1.0, maxIters=300
-            )
-            M = np.eye(3)[:2] if M is None else M
-            way.append(np.diag([1 / k, 1 / k, 1]) @ np.r_[M, [[0, 0, 1]]] @ np.diag([k, k, 1]))
-            C = np.stack(
-                [M[0, 0] * xx + M[0, 1] * yy + M[0, 2] - xx, M[1, 0] * xx + M[1, 1] * yy + M[1, 2] - yy], 2
-            )
-            grid.append(
-                cv2.resize((F - C).astype(np.float32), (W // 12, H // 12), interpolation=cv2.INTER_AREA)
-            )
-            held = cv2.remap(
-                last,
-                *(np.float32(q) for q in (xx + C[..., 0], yy + C[..., 1])),
-                cv2.INTER_LINEAR,
-                borderMode=cv2.BORDER_REPLICATE,
-            )
-            new = np.maximum(cv2.absdiff(held, g).astype(np.float32) - 8, 0)
-            diff.append(cv2.resize(new, (W // 12, H // 12), interpolation=cv2.INTER_AREA))
-            r = cv2.blur(np.linalg.norm(F - C, axis=2), (5, 5))
-            w = cv2.remap(
-                last, xx + F[..., 0], yy + F[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
-            )
-            e = cv2.blur(np.abs(w.astype(np.float32) - g), (17, 17))
-            e[:10] = e[-10:] = 0
-            e[:, :10] = e[:, -10:] = 0
-            y, x = np.unravel_index(int(e.argmax()), e.shape)
-            own.append(float(np.quantile(r, 0.996)))
-            cam.append(float(np.hypot(*C[H // 2, W // 2])))
-            miss.append(float(e.max()))
-            at.append((x / k, y / k))
-            on = r > max(1.0, own[-1] * 0.4)
-            ys, xs = np.nonzero(on) if on.sum() > 30 else ([], [])
-            box.append(
-                tuple(np.quantile(xs, [0.03, 0.97]) / k) + tuple(np.quantile(ys, [0.03, 0.97]) / k)
-                if len(xs)
-                else None
-            )
-            wide.append(float((r > 1.5).mean()))
-        last = g
+    own_flow = threading.local()  # one flow finder for each worker
+
+    def step(last, g):
+        """one frame against the one before it"""
+        if not hasattr(own_flow, "dis"):
+            own_flow.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
+        F = own_flow.dis.calc(g, last, None)
+        M, _in = cv2.estimateAffinePartial2D(
+            P, P + F[::s, ::s].reshape(-1, 2), method=cv2.RANSAC, ransacReprojThreshold=1.0, maxIters=300
+        )
+        M = np.eye(3)[:2] if M is None else M
+        C = np.stack(
+            [M[0, 0] * xx + M[0, 1] * yy + M[0, 2] - xx, M[1, 0] * xx + M[1, 1] * yy + M[1, 2] - yy], 2
+        )
+        held = cv2.remap(
+            last,
+            *(np.float32(q) for q in (xx + C[..., 0], yy + C[..., 1])),
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+        new = np.maximum(cv2.absdiff(held, g).astype(np.float32) - 8, 0)
+        r = cv2.blur(np.linalg.norm(F - C, axis=2), (5, 5))
+        w = cv2.remap(last, xx + F[..., 0], yy + F[..., 1], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        e = cv2.blur(np.abs(w.astype(np.float32) - g), (17, 17))
+        e[:10] = e[-10:] = 0
+        e[:, :10] = e[:, -10:] = 0
+        y, x = np.unravel_index(int(e.argmax()), e.shape)
+        own = float(np.quantile(r, 0.996))
+        on = r > max(1.0, own * 0.4)
+        ys, xs = np.nonzero(on) if on.sum() > 30 else ([], [])
+        return dict(
+            way=np.diag([1 / k, 1 / k, 1]) @ np.r_[M, [[0, 0, 1]]] @ np.diag([k, k, 1]),
+            grid=cv2.resize((F - C).astype(np.float32), (W // 12, H // 12), interpolation=cv2.INTER_AREA),
+            diff=cv2.resize(new, (W // 12, H // 12), interpolation=cv2.INTER_AREA),
+            own=own,
+            cam=float(np.hypot(*C[H // 2, W // 2])),
+            miss=float(e.max()),
+            at=(x / k, y / k),
+            box=tuple(np.quantile(xs, [0.03, 0.97]) / k) + tuple(np.quantile(ys, [0.03, 0.97]) / k)
+            if len(xs)
+            else None,
+            wide=float((r > 1.5).mean()),
+        )
+
+    grey = (cv2.cvtColor(f, cv2.COLOR_RGB2GRAY) for _, f in v.stream(i0, i1, W, H))
+    R = side_by_side(step, itertools.pairwise(grey))
+    own, cam, miss, wide = ([0.0] + [q[n] for q in R] for n in ("own", "cam", "miss", "wide"))
+    at, box = [(0, 0)] + [q["at"] for q in R], [None] + [q["box"] for q in R]
+    grid, diff, way = [q["grid"] for q in R], [q["diff"] for q in R], [np.eye(3)] + [q["way"] for q in R]
     return dict(
         own=np.array(own) / 270,
         cam=np.array(cam) / 270,
@@ -174,25 +189,31 @@ def moments(S, J, cuts, fps, length, v_w, v_h, most):
     return sorted(out)
 
 
-def close(v, base, M, n, path, fps, per=8):
-    """every moment as one row: frames before and after it, close up, big enough to see things touch, part and cut through"""
+def close(v, base, M, n, path, fps, start, per=8):
+    """every moment as one row: frames before and after it, close up, big enough to see things touch, part and cut through.
+    start(work, ...) draws a sheet by the side"""
     side = int(0.7 * min(v.W, v.H))
     side = max(side, min(v.W, v.H, 300))
     step = max(1, round(fps / 30))
     px, f = 186, font(13)
     out = []
-    for p in range(0, len(M), 7):
-        rows = M[p : p + 7]
-        im = Image.new("RGB", (per * (px + 3), len(rows) * (px + 3)), (24, 24, 28))
-        for r, (i, (x, y)) in enumerate(rows):
-            ids = [base + min(n - 1, max(0, i + (q - 3) * step)) for q in range(per)]
-            box = (
-                int(np.clip(x - side / 2, 0, v.W - side)),
-                int(np.clip(y - side / 2, 0, v.H - side)),
-                side,
-                side,
-            )
-            got = dict(v.grab(sorted(set(ids)), px, px, box))
+
+    def pictures(row):
+        i, (x, y) = row
+        ids = [base + min(n - 1, max(0, i + (q - 3) * step)) for q in range(per)]
+        box = (
+            int(np.clip(x - side / 2, 0, v.W - side)),
+            int(np.clip(y - side / 2, 0, v.H - side)),
+            side,
+            side,
+        )
+        return ids, dict(v.grab(ids, px, px, box))
+
+    def sheet(rows, size, q):
+        im = Image.new("RGB", size, (24, 24, 28))
+        with ThreadPoolExecutor(4) as ex:
+            got = list(ex.map(pictures, rows))
+        for r, (ids, got) in enumerate(got):
             for c, j in enumerate(ids):
                 t = Image.fromarray(got[j])
                 d = ImageDraw.Draw(t)
@@ -202,9 +223,13 @@ def close(v, base, M, n, path, fps, per=8):
                 )
                 d.text((2, 1), s, fill=(255, 235, 120), font=f)
                 im.paste(t, (c * (px + 3), r * (px + 3)))
-        q = path.format(p // 7 + 1)
-        im.save(q)
-        out.append((q, tokens(*im.size), float(v.pts[base + rows[0][0]]), float(v.pts[base + rows[-1][0]])))
+        write(im, q)
+
+    for p in range(0, len(M), 7):
+        rows = M[p : p + 7]
+        size, q = (per * (px + 3), len(rows) * (px + 3)), path.format(p // 7 + 1)
+        start(sheet, rows, size, q)
+        out.append((q, tokens(*size), float(v.pts[base + rows[0][0]]), float(v.pts[base + rows[-1][0]])))
     return out
 
 
@@ -290,7 +315,7 @@ def close_up(v, S, a, b, shape):
     )
 
 
-def large(v, i0, i1, cuts, path):
+def large(v, i0, i1, cuts, path, start):
     """a few whole pictures far apart, big: for writing, light, shadows, twins, and what slowly becomes another thing"""
     wide = v.W >= v.H
     cols = 2 if wide else 4
@@ -307,7 +332,13 @@ def large(v, i0, i1, cuts, path):
             break
         ids.add(k + gap // 2)
     ids = sorted(ids)
-    im = Image.new("RGB", (cols * (w + 4), -(-len(ids) // cols) * (h + 4)), (24, 24, 28))
+    size = (cols * (w + 4), -(-len(ids) // cols) * (h + 4))
+    start(whole, v, ids, size, w, h, cols, path)
+    return path, tokens(*size), [float(v.pts[i]) for i in ids]
+
+
+def whole(v, ids, size, w, h, cols, path):
+    im = Image.new("RGB", size, (24, 24, 28))
     f = font(16)
     for c, (i, q) in enumerate(v.grab(ids, w, h)):
         t = Image.fromarray(q)
@@ -331,19 +362,24 @@ def large(v, i0, i1, cuts, path):
                             stroke_fill=(0, 0, 0),
                         )
         im.paste(t, (c % cols * (w + 4), c // cols * (h + 4)))
-    im.save(path)
-    return path, tokens(*im.size), [float(v.pts[i]) for i in ids]
+    write(im, path)
+
+
+def sheet_size(page, cols, width, h):
+    return cols * (width + 4), -(-sum(len(q[2]) for q in page) // cols) * (h + 4)
 
 
 def draw(v, page, base, J, path, cols, width, h):
     """one sheet. A red frame and ring: a measured jump, look at the picture before it and this one"""
     ids = [(base + i, k) for k, (_, _, p, _) in enumerate(page) for i in p]
     got = {}
-    for k, (_, _, p, c) in enumerate(page):
-        box = tuple(int(q) for q in c)
-        got.update({(i, k): q for i, q in v.grab(sorted({base + i for i in p}), width, h, box)})
-    rows = -(-len(ids) // cols)
-    im = Image.new("RGB", (cols * (width + 4), rows * (h + 4)), (24, 24, 28))
+    with ThreadPoolExecutor(4) as ex:
+        reads = [
+            ex.submit(v.grab, [base + i for i in p], width, h, tuple(int(q) for q in c)) for *_, p, c in page
+        ]
+    for k, q in enumerate(reads):
+        got.update({(i, k): a for i, a in q.result()})
+    im = Image.new("RGB", sheet_size(page, cols, width, h), (24, 24, 28))
     f = font(12)
     for n, (i, k) in enumerate(ids):
         t = Image.fromarray(got[i, k])
@@ -359,8 +395,7 @@ def draw(v, page, base, J, path, cols, width, h):
         d.rectangle((0, 0, d.textlength(s, font=f) + 4, f.size + 3), fill=(170, 40, 40) if new else (0, 0, 0))
         d.text((2, 1), s, fill=(255, 235, 120), font=f)
         im.paste(t, (n % cols * (width + 4), n // cols * (h + 4)))
-    im.save(path)
-    return tokens(*im.size)
+    write(im, path)
 
 
 def paths(v, i0, i1, S, cuts, out):
@@ -464,17 +499,34 @@ def paths(v, i0, i1, S, cuts, out):
         for q, t in enumerate(part):
             im.paste(t, (q % cols * (size[0] + 4), q // cols * (size[1] + 4)))
         name = os.path.join(out, f"paths-{p // per + 1:02d}.png")
-        im.save(name)
+        write(im, name)
         res.append((name, tokens(*im.size), times[p][0], times[min(len(times), p + per) - 1][1]))
     return res
 
 
-def review(v, s, e, out, budget=None, trails=False):
-    i0, i1 = v.at(s), v.at(e - 1e-6) + 1
+def measure(v, s, e):
+    """the slow half of a review, which needs no pictures yet: (movement of every frame, cuts)"""
     from .lab import Film
 
-    cuts = [int(np.searchsorted(v.pts[i0:i1], c - 1e-4)) for c in Film(v.path, s, e).cuts]
-    S = scan(v, i0, i1)
+    if cv2 is None:
+        die("review needs two more packages: pip install 'sightreel[lab]'")
+    i0, i1 = v.at(s), v.at(e - 1e-6) + 1
+    return scan(v, i0, i1), [int(np.searchsorted(v.pts[i0:i1], c - 1e-4)) for c in Film(v.path, s, e).cuts]
+
+
+def review(v, s, e, out, budget=None, trails=False, found=None):
+    """found: what `measure` gave. the sheets are drawn side by side, a few at a time"""
+    found = found or measure(v, s, e)
+    with ThreadPoolExecutor(max(2, min(4, os.cpu_count() or 2))) as ex:
+        work = []
+        res = plan(v, s, e, out, budget, trails, *found, lambda *a: work.append(ex.submit(*a)))
+        for q in work:
+            q.result()
+    return res
+
+
+def plan(v, s, e, out, budget, trails, S, cuts, start):
+    i0, i1 = v.at(s), v.at(e - 1e-6) + 1
     cuts = [c for c in cuts if 0 < c < i1 - i0]
     J = [j for j in jumps(S, cuts) if S["wide"][j[0]] < 0.6]
     budget = budget or int(
@@ -484,8 +536,8 @@ def review(v, s, e, out, budget=None, trails=False):
     M = moments(
         S, J, cuts, v.fps, e - s, v.W, v.H, min(max(3, round(e - s)), 7 * max(1, round(budget / 9000)))
     )
-    near = close(v, i0, M, i1 - i0, os.path.join(out, "close-{:02d}.png"), v.fps)
-    far = large(v, i0, i1, cuts, os.path.join(out, "large.png")) if e - s >= 3 else None
+    near = close(v, i0, M, i1 - i0, os.path.join(out, "close-{:02d}.png"), v.fps, start)
+    far = large(v, i0, i1, cuts, os.path.join(out, "large.png"), start) if e - s >= 3 else None
     ways = paths(v, i0, i1, S, cuts, out) if trails else []
     budget = max(2500, budget - sum(q[1] for q in near + ways) - (far[1] if far else 0))
     # one shape for all pictures, by where things happen in the film; then the biggest that still fit
@@ -510,7 +562,8 @@ def review(v, s, e, out, budget=None, trails=False):
     res = []
     for n, page in enumerate(P):
         p = os.path.join(out, f"review-{n + 1:02d}.png")
-        cost = draw(v, page, i0, marks, p, cols, width, h)
+        start(draw, v, page, i0, marks, p, cols, width, h)
+        cost = tokens(*sheet_size(page, cols, width, h))
         a, b = page[0][0], page[-1][1]
         res.append(
             (

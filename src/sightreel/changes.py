@@ -1,12 +1,13 @@
 """Every source frame compared with the one before it: cuts, flashes, blips, stalls, repeats."""
 
+import itertools
 import math
 import os
 
 import numpy as np
 
 from .motion import camera, flow
-from .util import clock, compass
+from .util import clock, compass, side_by_side
 
 FPS_SCAN_LONG = 320  # long edge of the scan copy, in px
 BLK = 8  # scan block, in scan px
@@ -42,17 +43,22 @@ def scan(v):
     gap = max(
         1, round(max(0.25, v.dur / 500) / v.dt)
     )  # four looks a second at the camera, fewer in a long video
-    looks = []
-    for i, a in v.stream(0, v.n, w, h):
-        prev, b, t, sharp = blocks(a, prev)
-        B.append(b)
-        T.append(t)
-        S.append(sharp)
-        if i % gap == 0:
-            looks.append((i, a[::2, ::2] @ np.array([0.299, 0.587, 0.114], np.float32)))
+
+    def looks():
+        """hands each look at the camera on while the scan runs"""
+        nonlocal prev
+        for i, a in v.stream(0, v.n, w, h):
+            prev, b, t, sharp = blocks(a, prev)
+            B.append(b)
+            T.append(t)
+            S.append(sharp)
+            if i % gap == 0:
+                yield i, a[::2, ::2] @ np.array([0.299, 0.587, 0.114], np.float32)
+
+    path = camera_path(looks())
     B, T = np.array(B), np.array(T)
     v.sharp = np.array(S, np.float32)
-    v.path_cam = camera_path(looks)
+    v.path_cam = path
     np.savez(cache, B=B, T=T, S=v.sharp, C=v.path_cam)
     return B, T
 
@@ -61,8 +67,8 @@ def camera_path(looks):
     """how the background moved, look by look: frame number, x and y in widths of the picture, zoom, turn in degrees, share of
     the picture that agrees (0 = no telling)"""
 
-    def one(k):
-        (_i, a), (j, b) = looks[k], looks[k + 1]
+    def one(before, now):
+        (_i, a), (j, b) = before, now
         vec, ok, _, _ = flow(a, b, 8, 7)
         M, share, _ = camera(vec, ok, 8)
         h, w = a.shape
@@ -73,7 +79,9 @@ def camera_path(looks):
         turn = math.degrees(math.atan2(M[1, 0], M[0, 0]))
         return j, dx, dy, math.hypot(M[0, 0], M[1, 0]), turn, share * min(1, ok.sum() / 40)
 
-    rows = [one(k) for k in range(len(looks) - 1)]
+    rows = side_by_side(
+        one, itertools.pairwise(looks), 1
+    )  # one beside the reading: more only wait for each other
     return np.array(rows, np.float64).reshape(-1, 6)
 
 

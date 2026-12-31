@@ -12,7 +12,7 @@ from ..screen import outside
 from ..second_reader import ask, config_path
 from ..sound_faults import sound_faults
 from ..speech import have
-from ..util import clock
+from ..util import beside, clock
 from .common import MAYBE, describe_event, find_stalls, info, print_recording, sound, time_range
 
 MOVEMENT = (
@@ -33,9 +33,9 @@ def leads(v, a):
     """what is technically odd in picture and sound"""
     s, e = time_range(v, a)
     rec = print_recording(v)
+    listen = beside(lambda: (S := sound(v)) and (S, sound_faults(S)))  # while the picture is read
     B, T = scan(v)
     ev, g = events(v, B, T)
-    S = sound(v)
     print(
         "leads, not verdicts. normal edits, captions and effects also show up here: look at each one with read, timeline or audio"
     )
@@ -65,9 +65,10 @@ def leads(v, a):
             + (f" at x,y,w,h={','.join(map(str, x['box']))}" if x["box"] else "")
             + (f" (+{x['like']} more of this kind)" if x.get("like") else "")
         )
-    if not S:
+    if not v.audio:
         return
-    Q = [x for x in sound_faults(S) if s <= x["t"] < e]
+    S, Q = listen.result()
+    Q = [x for x in Q if s <= x["t"] < e]
     print("sound:" + ("" if Q else " nothing stands out"))
     for x in Q[: a.top]:
         print(

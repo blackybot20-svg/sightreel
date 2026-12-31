@@ -1,6 +1,6 @@
 {
   "name": "sightreel",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Read a video properly: frames from any moment, every-frame change and motion, loudness, hits, voice pitch, sound against picture.",
   "author": { "name": "sightreel contributors" },
   "homepage": "https://github.com/blackybot20-svg/sightreel",

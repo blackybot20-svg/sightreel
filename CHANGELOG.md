@@ -3,6 +3,17 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
+## [0.4.0] - 2026-12-31
+
+- `reveal` reads a word or shape hidden in moving noise, which no single picture holds: the noise inside it goes another way than the
+  noise around it. Tested on 17 home-made clips (other directions and speeds, flicker, colour, strong compression, letters that wander,
+  a screen recording), not yet on one made by somebody else.
+- `review NEW --since OLD` shows only what is different from the version you have reviewed already, so a second look after a fix costs a
+  part of the first. Faint changes count as the grain of another encoding.
+- `review` takes about 40 % less time and `check` about a third less on a film with sound. Text and pictures are the same as before, compared line by line
+  and pixel by pixel in 66 runs on 6 clips. Frames are picked out inside FFmpeg, sheets are drawn side by side, and `things` uses
+  what `review` has measured.
+
 ## [0.3.0] - 2026-12-31
 
 - The README shows the blind movement tests, with the clip that had the biggest gap in `examples/`, and how to use sightreel in Codex.

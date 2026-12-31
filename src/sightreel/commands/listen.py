@@ -10,13 +10,14 @@ from ..heard import closeups, heard
 from ..scenes import CACHE, long_scan
 from ..sheets import save
 from ..speech import align_script, have, local_whisper_model, transcribe_sphinx, transcribe_whisper
-from ..util import clock, die
+from ..util import beside, clock, die
 from .common import print_among, print_heard, print_sound, report_image, sound, time_range
 
 
 def cmd_audio(v, a):
     s, e = time_range(v, a)
     d = v.outdir(a.out)
+    seen = beside(lambda: scan(v)) if v.audio and v.n and v.dur <= 90 else None
     S = sound(v, s, e)
     if not S:
         return print("this video has no audio track")
@@ -32,7 +33,7 @@ def cmd_audio(v, a):
         known = os.path.exists(os.path.join(v.outdir(), CACHE))
         cuts = [v.pts[int(i)] for i in long_scan(v)["cuts"]] if known or e - s > 0.5 * v.dur else []
     else:
-        cuts = [v.pts[x["i"]] for x in events(v, *scan(v))[0] if x["kind"] == "cut"] if v.n else []
+        cuts = [v.pts[x["i"]] for x in events(v, *seen.result())[0] if x["kind"] == "cut"] if v.n else []
     report_image(*save(S.picture(s, e, marks=cuts), d, f"audio_{s:.2f}-{e:.2f}.png"))
     if a.close and ev:
         print("close-ups: one sound each, own time axis and brightness, the steady background taken out")
@@ -89,10 +90,11 @@ def cmd_speech(v, a):
 def cmd_sync(v, a):
     """does the sound land on the picture? offsets in ms"""
     s, e = time_range(v, a)
-    S = sound(v, s, e)
-    if not S:
+    if not v.audio:
         return print("this video has no audio track")
+    listen = beside(lambda: sound(v, s, e))
     B, T = scan(v)
+    S = listen.result()
     ev, g = events(v, B, T)
     st = [(t, w) for t, w in steps(v, B) if s <= t < e]
     vis = [x for x in ev if x["kind"] in ("cut", "flash", "local", "blip") and s <= v.pts[x["i"]] < e]
