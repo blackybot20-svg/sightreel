@@ -248,8 +248,11 @@ def cmd_reveal(v, a):
     """a word or a shape in moving noise, which no single picture holds"""
     s, e = time_range(v, a)
     crop = parse_crop(v, a.crop)
-    e = min(e, s + a.seconds)
-    i0, i1 = v.at(s), v.at(e - 1e-6) + 1
+    i0 = v.at(max(s, v.pts[0]))
+    last = (
+        v.at(e - 1e-6) + 1
+    )  # few pictures a second: more seconds then, twelve pictures if there are as many
+    i1 = min(last, max(v.at(min(e, v.pts[i0] + a.seconds) - 1e-6) + 1, i0 + 12))
     im, found = reveal(v, i0, i1, crop)
     say = lambda d: f"{d[1]:+.1f},{d[0]:+.1f}"
     ground, shape = found[len(found) // 2]

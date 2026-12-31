@@ -395,6 +395,8 @@ def cmd_track(v, a):
             P.append((np.nan, np.nan))
             vx = vy = 0
         Q.append(q)
+    if len(P) < 2:
+        die("range is too short to follow anything: two frames at least")
     P = (np.array(P) + [tw / 2, th / 2]) / sc
     t = v.pts[i0 : i0 + len(P)]
     ok = ~np.isnan(P[:, 0])

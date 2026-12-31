@@ -56,6 +56,11 @@ def info(v):
         f"{os.path.basename(v.path)}: {v.dur:.3f} s, {v.W}x{v.H}{' (rotated ' + str(v.rot) + ')' if v.rot else ''}, {v.fps:.3f} fps"
         f"{' VARIABLE' if v.vfr else ''}, {v.n} frames, {v.vs['codec_name']}{', HDR (tone-mapped here)' if v.hdr else ''}, {v.size / 1e6:.1f} MB"
     )
+    if v.sar:
+        x, y = map(int, v.sar.split(":"))
+        print(
+            f"pixels are {v.sar}, not square: a player shows this {round(v.W * x / y)}x{v.H}, pictures here keep {v.W}x{v.H}"
+        )
     print(f"audio: {a['codec_name']} {a['sample_rate']} Hz, {a['channels']} ch" if a else "audio: none")
 
 
