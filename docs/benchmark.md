@@ -1,6 +1,6 @@
 # How well it works
 
-Two different questions, two different tests.
+Four questions, four tests.
 
 ## 1. Does it help Claude find faults?
 
@@ -114,3 +114,33 @@ Give a model `myset/clips` and `myset/PROMPT.txt`, and keep `myset/key.json` awa
 ```bash
 python benchmark/score.py myset/key.json answers.json
 ```
+
+## 3. Does it help Claude find bad movement?
+
+Separate sessions drew animations and planted mistakes in them: a wheel that doesn't turn, a leg that comes off, a box that jumps
+into the hands. They wrote the list of mistakes and the rules for judging before anyone looked. Then two fresh Claude sessions got
+the same clips and the same request: "I made this animation. Can you check it before I post it?" Both had the video, FFmpeg and
+Python with OpenCV. One also had sightreel. In test 2 a judge who didn't know the sides marked the answers.
+
+| 29 December 2026 | test 1 | test 2 |
+|---|---|---|
+| clips, clean ones among them | 8, 3 | 12, 4 |
+| planted mistakes | 22 | 48 |
+| **Claude alone** | 10, no false alarm | 28, no false alarm |
+| **Claude with sightreel** | 13, one false alarm | 34, no false alarm about movement |
+| found by this side only: alone, sightreel | 2, 5 | 0, 6 |
+| minutes: alone, sightreel | 10.5, 11 | 8, 23 |
+| tokens: alone, sightreel | 327,000, 293,000 | 534,000, 551,000 |
+
+- **A gap like the one in test 2 comes out by chance about 3 times in 100.** The one in test 1 can well be chance.
+- **One run a side**, on clips drawn by code. Game recordings, generated video and filmed movement are not tested.
+- **sightreel was improved between the two tests**, on the clips of test 1. Test 2 was new to it.
+- **In test 2 it also named a drawing flaw that wasn't planted**, clouds drawn over a window frame. It is really there.
+- **Version 0.3.0 was changed after test 2**, partly from what both sides had missed. It hasn't been scored on new clips.
+- The clip in the README, [`find-six-mistakes.mp4`](../examples/find-six-mistakes.mp4), is the one with the biggest gap. In three
+  of the eight clips with mistakes both sides found the same number.
+
+## 4. Does it help with ordinary questions?
+
+110 multiple choice questions about 54 filmed clips of the Perception Test (Google DeepMind, CC BY 4.0): Claude with one frame a
+second got 109 right, with sightreel 110. That is a tie.

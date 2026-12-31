@@ -3,8 +3,15 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-31
 
+- The README shows the blind movement tests, with the clip that had the biggest gap in `examples/`, and how to use sightreel in Codex.
+- `things` follows everything you name through the film: a row of pictures for each, itself at even times, and measured stops, jumps,
+  mirrored moments, turning, sizes, falls and partners that drift apart.
+- `review` is now the one call for "is anything wrong with it?": technical leads, whole pictures with rulers, the film action by
+  action, and questions about light, signs, continuity, sound and story as well as movement. It costs about 1,000 tokens a second of
+  film, a short part costs little, and the drawing of paths comes with `--paths`.
+- `check` sees a freeze that spares a small part of the picture, such as a clock or a cloud.
 - `pen --tip T:x,y` measures how far along the pen the tip is, from one moment that shows it. `pen` names `--still` boxes that got
   lost and says when they sit on something that moves.
 - `review` for the movement in animations, game clips and generated video: the story on dense sheets zoomed to the

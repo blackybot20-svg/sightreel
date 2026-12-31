@@ -24,8 +24,14 @@ MOVEMENT = (
 
 def cmd_check(v, a):
     """leads on faults in picture and sound, strongest first"""
-    s, e = time_range(v, a)
     info(v)
+    leads(v, a)
+    print(MOVEMENT)
+
+
+def leads(v, a):
+    """what is technically odd in picture and sound"""
+    s, e = time_range(v, a)
     rec = print_recording(v)
     B, T = scan(v)
     ev, g = events(v, B, T)
@@ -60,7 +66,7 @@ def cmd_check(v, a):
             + (f" (+{x['like']} more of this kind)" if x.get("like") else "")
         )
     if not S:
-        return print(MOVEMENT)
+        return
     Q = [x for x in sound_faults(S) if s <= x["t"] < e]
     print("sound:" + ("" if Q else " nothing stands out"))
     for x in Q[: a.top]:
@@ -70,7 +76,6 @@ def cmd_check(v, a):
             + (f" (+{x['like']} more of this kind)" if x.get("like") else "")
         )
     print("sound against picture: run sync")
-    print(MOVEMENT)
 
 
 def cmd_ask(v, a):

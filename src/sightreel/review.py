@@ -13,27 +13,26 @@ try:
 except ImportError:
     cv2 = None
 
-CHECK = """now go through EVERY picture and write down, before you judge, each person, creature and thing in the film. Then one line for each:
-  carried by   what holds it up or carries it in every second? do they touch, with no gap, and does it go where its carrier goes
-               (rider and boat, load and gripper, feet and lift)? does what stands on a thing that moves move along?
-  joined to    line and rod, hand and handle, hinge and frame, wagon and wagon: joined in every picture? does a door turn about its hinge?
-  shape        arms, legs and stiff things keep their length and size, also between two far apart moments; knees and elbows bend the way
-               they can; ropes that pull are tight; rods, cloth and hair trail away from the pull or the travel
-  steps        does a foot that stands stay on its spot? does a body that travels take steps? arms swing against the legs, legs take turns
-  speed        a fall gets faster, a rise slower, a swing slows down at both ends, a free flight is one arc without a corner or a halt,
-               a bounce is lower than the one before. Heavy things start and STOP slowly: a car or train that arrives has to brake
-  cause        nothing moves before it is touched, and nothing moves by itself later; what is hit reacts at once, in the right direction;
-               a bounce needs a surface; a counterweight, a pulley, the other end of a lever goes the other way
-  contact      things touch without sinking in, nothing goes through anything, a thrown thing leaves the hand when the hand is fastest
-  pose         something gets ready before it goes; no limb snaps to another pose and back; nothing comes, goes or changes for no reason
-  twins        what comes in twos or more does the same: front and back wheel, both feet, all blades, all wagons, everyone's shadow
-               (is it there, on the same side, does it stay there when its owner turns?)
-  world        steam and smoke rise, water stays level and pours down, stirring turns the drink the same way, wheels turn the way it goes,
-               near things pass faster than far ones, what is in front stays in front
-always look closely, doubt or not: the feet and floor of who travels, every wheel and belt that runs, every hold, deep bends, shadows.
-look again at each doubt at every frame, large: `read FILE --start S --end E --fps 30 --crop x,y,w,h`. Report with times, worst first,
-and say which are measured and which are your judgement of the pictures. Exaggeration, held poses, squash and stretch are style:
-report only what a close look confirms. Timings of real walks, throws, jumps and lifts to compare with: movement.md in the skill."""
+CHECK = """HOW: open all sheets in one step. List everything in the film, side things too: people, creatures, things, texts, lights, shadows.
+Follow all of it in one call: things FILE "red car@2.0=x,y,w,h" "lamp@..." ... (boxes off the large pictures). Then ask of EACH:
+  joined   what holds it, carries it, pulls it? They touch in every picture, go the same way, turn about their hinge; a rope that pulls is tight.
+  body     knees and elbows bend the right way, limbs keep their length, a standing foot stays put, who travels takes steps,
+           arms swing against the legs, something gets ready before it goes, nothing snaps to another pose and back.
+  speed    falls speed up, rises slow down, swings rest at their ends, a flight is one curve, bounces get lower, heavy things start and
+           STOP slowly, nothing halts dead or in the air.
+  cause    nothing moves before it is touched or by itself; what is hit answers at once, the right way; a bounce needs a surface;
+           the other end of a lever or a cable goes the other way.
+  contact  nothing sinks in, cuts through or hovers; what is in front stays in front; a thrown thing leaves a hand at its fastest.
+  same     as itself a moment ago and at the far end of the film: size, colour, side, number, label, place, also after it was hidden and
+           from shot to shot. As its twins: both wheels, both hands, every blade, every wagon, everyone's shadow.
+  world    things fall, steam rises, water is level and pours down, wheels and belts run the way the load goes, near passes faster than
+           far, light, shadows and mirrors agree with what makes them and with each other.
+  signs    read every word letter by letter; counters, clocks, bars and scores go the right way and fit what happens.
+  image    seams, patches, flicker, cut-off edges, holes, a thing that melts, swims or changes its shape for no reason.
+  sound    does every hit, step and voice have its sound, at that moment, and no sound without a cause?
+  story    does each thing follow from the one before? does anyone who should react?
+THEN one script with a close look at every doubt, and always at feet on the floor and at holds; open those together too. That is enough. Report what a close look confirms, worst first, with times; say what is measured and what is your judgement.
+Style is not a fault: exaggeration, held poses, squash and stretch, simple drawing."""
 
 
 def scan(v, i0, i1):
@@ -135,7 +134,7 @@ def jumps(S, cuts, least=2.3):
     return out
 
 
-def moments(S, J, cuts, fps, length, v_w, v_h):
+def moments(S, J, cuts, fps, length, v_w, v_h, most):
     """the pictures in which something starts, stops, turns or parts suddenly: grabs, releases, hits, landings.
     [(frame, (x, y))], at most about one a second, the strongest first come out in order of time"""
     G, D = S["grid"], np.minimum(S["diff"], 60)
@@ -157,7 +156,7 @@ def moments(S, J, cuts, fps, length, v_w, v_h):
     floor = max(2.0, 1.2 * float(np.median(y)))
     gh, gw = D.shape[1:]
     side = max(3, int(round(0.7 * min(gh, gw))))
-    while len(out) < min(28, max(4, round(length * 1.1))):
+    while len(out) < most:
         i = int(np.argmax(z))
         if z[i] < floor:
             break
@@ -209,18 +208,17 @@ def close(v, base, M, n, path, fps, per=8):
     return out
 
 
-def beats(S, J, cuts, fps, most, count=False):
+def beats(S, J, cuts, fps, most):
     """[(first, last, [frames to show])]: a new picture whenever something has moved far enough, so fast actions come out whole"""
     n = len(S["own"])
     # how much of a new picture each frame is worth: a movement of 1.5 % of the frame's short side, or a change nothing explains
     w = np.clip(S["own"] / 0.015, 0, 1)
     w = np.maximum(w, np.clip((S["miss"] - 60) / 60, 0, 1) * 0.7)
     w = np.where(S["wide"] > 0.6, w * 0.6, w)  # the whole picture rushes by: less to judge in each frame
+    w = np.minimum(w, 12 / fps)  # big enough pictures say more than every frame: those are in the close-ups
     for i, *_ in J:  # a jump is shown with the frames around it
         w[max(0, i - 2) : i + 3] = 1.0
     w = np.maximum(w, min(1.0, 6 / fps))  # slow mistakes need to be seen too: six pictures a second at least
-    if count:
-        return w.sum() + 2 * len(cuts) + 2
     if w.sum() > most:  # too long for the budget: quiet parts give way first
         lo, hi = 0.0, 1.0
         for _ in range(30):
@@ -236,7 +234,7 @@ def beats(S, J, cuts, fps, most, count=False):
             c += w[i]
             if c >= 1:
                 pick.append(i)
-                c = 0.0
+                c -= 1
         if b - 1 not in pick and b - a > 2:
             pick.append(b - 1)
         out.append((a, b, pick))
@@ -292,6 +290,51 @@ def close_up(v, S, a, b, shape):
     )
 
 
+def large(v, i0, i1, cuts, path):
+    """a few whole pictures far apart, big: for writing, light, shadows, twins, and what slowly becomes another thing"""
+    wide = v.W >= v.H
+    cols = 2 if wide else 4
+    n = 4 * min(3, 1 + (i1 - i0) // round(25 * v.fps))
+    w = 1500 // cols - 4
+    h = round(w * v.H / v.W)
+    edges = [0, *cuts, i1 - i0]
+    parts = sorted(zip(edges, edges[1:]), key=lambda q: q[0] - q[1])[:n]
+    ids = {i0 + (a + b) // 2 for a, b in parts} if len(cuts) else {i0 + 1, i1 - 2}
+    while len(ids) < min(n, i1 - i0):
+        q = sorted(ids | {i0, i1 - 1})
+        gap, k = max((y - x, x) for x, y in zip(q, q[1:]))
+        if gap < 2:
+            break
+        ids.add(k + gap // 2)
+    ids = sorted(ids)
+    im = Image.new("RGB", (cols * (w + 4), -(-len(ids) // cols) * (h + 4)), (24, 24, 28))
+    f = font(16)
+    for c, (i, q) in enumerate(v.grab(ids, w, h)):
+        t = Image.fromarray(q)
+        d = ImageDraw.Draw(t)
+        s = f"{v.pts[i]:.2f}"
+        d.rectangle((0, 0, d.textlength(s, font=f) + 6, 21), fill=(0, 0, 0))
+        d.text((3, 1), s, fill=(255, 235, 120), font=f)
+        # a ruler in source pixels, to read places off
+        for m in range(100, max(v.W, v.H), 100):
+            big = m % 200 == 0
+            for x, y, on in ((m * w / v.W, 0, m < v.W), (0, m * h / v.H, m < v.H)):
+                if on:
+                    d.line((x, y, x + (0 if x else 9), y + (9 if x else 0)), fill=(255, 235, 120), width=2)
+                    if big and max(x, y) > 60:
+                        d.text(
+                            (x + 3, y + 1) if x else (12, y - 7),
+                            str(m),
+                            fill=(255, 235, 120),
+                            font=font(12),
+                            stroke_width=2,
+                            stroke_fill=(0, 0, 0),
+                        )
+        im.paste(t, (c % cols * (w + 4), c // cols * (h + 4)))
+    im.save(path)
+    return path, tokens(*im.size), [float(v.pts[i]) for i in ids]
+
+
 def draw(v, page, base, J, path, cols, width, h):
     """one sheet. A red frame and ring: a measured jump, look at the picture before it and this one"""
     ids = [(base + i, k) for k, (_, _, p, _) in enumerate(page) for i in p]
@@ -311,7 +354,7 @@ def draw(v, page, base, J, path, cols, width, h):
             r = width / 9
             d.ellipse((x - r, y - r, x + r, y + r), outline=(255, 60, 60), width=2)
             d.rectangle((0, 0, width - 1, h - 1), outline=(255, 60, 60), width=3)
-        s = f"{v.pts[i]:.2f}" + (f" x{v.W / cw:.1f}" if cw < v.W - 1 else "")
+        s = f"{v.pts[i]:.2f}" + (f" x{v.W / cw:.1f}" if cw < v.W * 0.95 else "")
         new = n and ids[n - 1][1] != k
         d.rectangle((0, 0, d.textlength(s, font=f) + 4, f.size + 3), fill=(170, 40, 40) if new else (0, 0, 0))
         d.text((2, 1), s, fill=(255, 235, 120), font=f)
@@ -426,7 +469,7 @@ def paths(v, i0, i1, S, cuts, out):
     return res
 
 
-def review(v, s, e, out, budget=24000, trails=False):
+def review(v, s, e, out, budget=None, trails=False):
     i0, i1 = v.at(s), v.at(e - 1e-6) + 1
     from .lab import Film
 
@@ -434,22 +477,29 @@ def review(v, s, e, out, budget=24000, trails=False):
     S = scan(v, i0, i1)
     cuts = [c for c in cuts if 0 < c < i1 - i0]
     J = [j for j in jumps(S, cuts) if S["wide"][j[0]] < 0.6]
-    M = moments(S, J, cuts, v.fps, e - s, v.W, v.H)
+    budget = budget or int(
+        np.clip(4000 + 1000 * (e - s), 5000, 26000)
+    )  # a short part costs less than a whole film
+    # one sheet of sudden moments for every 9,000 tokens
+    M = moments(
+        S, J, cuts, v.fps, e - s, v.W, v.H, min(max(3, round(e - s)), 7 * max(1, round(budget / 9000)))
+    )
     near = close(v, i0, M, i1 - i0, os.path.join(out, "close-{:02d}.png"), v.fps)
+    far = large(v, i0, i1, cuts, os.path.join(out, "large.png")) if e - s >= 3 else None
     ways = paths(v, i0, i1, S, cuts, out) if trails else []
-    budget = max(6000, budget - sum(q[1] for q in near + ways))
+    budget = max(2500, budget - sum(q[1] for q in near + ways) - (far[1] if far else 0))
     # one shape for all pictures, by where things happen in the film; then the biggest that still fit
     first = beats(S, J, cuts, v.fps, 1e9)
     B = [busy(v, S, a, b) for a, b, _ in first]
     shape = max(q[1] - q[0] for q in B) / max(1.0, max(q[3] - q[2] for q in B))
     shape = float(np.clip(shape, min(0.6, v.W / v.H), max(1.78, v.W / v.H)))
-    need = beats(S, J, cuts, v.fps, 1e9, True)
+    need = sum(len(p) for *_, p in first)
     for cols in range(3, 13):
         width = 1500 // cols - 4
         h = round(width / shape)
         rows = max(1, min(9, 1340 // (h + 4)))
         per = cols * rows
-        most = max(per, int(budget / tokens(cols * (width + 4), rows * (h + 4)) * per * 0.92))
+        most = max(per, int(budget / tokens(cols * (width + 4), rows * (h + 4)) * per))
         if need <= most or width < 210 * min(1.0, shape) ** 0.5 + 30:
             break
     P = [
@@ -472,4 +522,4 @@ def review(v, s, e, out, budget=24000, trails=False):
             )
         )
     shown = sum(len(q[2]) for page in P for q in page)
-    return res, near, len(M), ways, shown, i1 - i0
+    return res, near, len(M), ways, shown, i1 - i0, far

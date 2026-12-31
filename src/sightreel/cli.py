@@ -29,7 +29,7 @@ from .commands.move import (
     cmd_track,
     cmd_turns,
 )
-from .commands.review import cmd_review
+from .commands.review import cmd_review, cmd_things
 from .latest import resolve
 from .util import die
 from .video import Video
@@ -243,12 +243,21 @@ def main():
     q = add(
         "review",
         cmd_review,
-        "movement in an animation, game clip or generated video: every action shown densely, jumps marked, a list to judge by",
+        "is anything wrong in it? the whole film shown densely, sudden moments close up, technical leads, a list to judge by",
     )
-    q.add_argument("--budget", type=int, default=24000, help="tokens for all sheets together")
+    q.add_argument(
+        "--budget", type=int, help="tokens for all sheets together (else: by length, 26000 at most)"
+    )
+    q.add_argument("--top", type=int, default=5, help="technical leads to list")
     q.add_argument(
         "--paths", action="store_true", help="also draw where the parts of everything that moves went"
     )
+    q = add(
+        "things",
+        cmd_things,
+        "follow every thing you name: one row of pictures each, and measured stops, jumps, turns, sizes and distances",
+    )
+    q.add_argument("thing", nargs="+", help="NAME@TIME=x,y,w,h: where it is at that time, in source pixels")
     q = add(
         "check",
         cmd_check,
