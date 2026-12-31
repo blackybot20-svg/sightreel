@@ -9,37 +9,49 @@
 </p>
 
 <p align="center">
+  <a href="#what-it-has-done-so-far">Results</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#commands">Commands</a> ·
-  <a href="#results">Results</a> ·
   <a href="#limits">Limits</a>
 </p>
 
-Claude takes in text and still pictures. It can't watch a clip or hear it. The usual way round that is a sheet of sampled
-frames, which misses whatever happens between them.
+**Claude can't watch a clip or hear it.** It takes in text and still pictures. sightreel looks at every frame and the whole
+sound track, and turns them into a few pictures and short measurements that Claude can read.
 
-sightreel looks at **every frame and the whole sound track**, and turns them into a few pictures and short lines of
-measurements that Claude can read. It runs on your machine, with no account and no API key. The pictures and numbers it makes
-do go to Claude when Claude reads them. [What leaves your computer](#what-leaves-your-computer).
+It runs on your machine, with no account and no API key. [What leaves your computer](#what-leaves-your-computer).
 
 <p align="center">
-  <img src="docs/images/demo.gif" width="640" alt="A clip plays above. Below it, one column of every frame builds a timeline, with a curve of how much changes and a curve of loudness. Three marks appear: 1 wrong frame, sound gone 90 ms, 7 frames frozen.">
+  <img src="docs/images/elephant.gif" width="720" alt="A paper elephant pulls a cart past a pond. Below, six planted mistakes are ticked off. Claude alone finds 4 of 6. With sightreel it finds all 6, also the slack rope that pulls the cart and the back wheel that never turns.">
 </p>
 
-There are three faults in this 8 second clip. The 20 frames of [this sheet](docs/images/overview.png) show none of them. One
-command points at all three:
+<p align="center"><sub>"I made this animation. Can you check it before I post it?" Six mistakes were planted, and neither side was told.
+This is the clip with the biggest gap of the 12. <a href="examples/find-six-mistakes.mp4">Try it yourself</a>.</sub></p>
 
-```console
-$ sightreel check demo.mp4
-picture:
-  stall 5.467 stops dead for 7 frames (233 ms), then carries on smoothly
-            4.000  f120   cut
-     2.333 f70    [366] there and back: a patch is different for 1 frame only at x,y,w,h=480,73,168,98
-sound:
-     3.202 [40] sound cuts to nothing for 85 ms, was -20 dB around it
-     ...
-```
+## What it has done so far
+
+<p align="center">
+  <img src="docs/images/scores.png" width="860" alt="Claude alone against Claude with sightreel. Movement mistakes, test 2: 28 and 34 of 48. Test 1: 10 and 13 of 22. Planted faults: 15 and 15 of 16. Questions about real videos: 109 and 110 of 110.">
+</p>
+
+- **It finds bad movement that Claude alone misses.** In the second blind test it found everything Claude alone found, and 6 more.
+- **It costs time.** That test took 23 minutes instead of 8, with about the same number of tokens. The version here is
+  shorter, but hasn't been tested blind yet.
+- **Both still miss a lot:** 14 of the 48. All clips in those two tests are drawn, and each side ran once.
+- **On ordinary questions it is a tie.** Claude doesn't need help there.
+
+[How we tested, every round](docs/benchmark.md).
+
+## What you can ask
+
+| ask | what it uses |
+|---|---|
+| "Anything wrong with this animation, game clip or edit?" | `review`, `things` |
+| "Did my export break something?" | `check`, `sync` |
+| "What happens in this recording, and when?" | `overview`, `index`, `read` |
+| "How far and how straight did my robot drive?" | `drive` |
+| "What was the pen writing?" | [`pen`](#reading-a-pen-without-seeing-what-it-writes) |
+| "Which of these files does this shot come from?" | [ready solvers](skills/sightreel/solvers.md) |
 
 ## Quick start
 
@@ -79,8 +91,23 @@ winget install ffmpeg      # Windows
 
 > What goes wrong in `~/Movies/clip.mp4`, and when?
 
-The skill tells Claude where to look first, when to zoom in and how far to trust each measurement. Any other agent that
-can run a command and open a picture can follow the same guide: [`skills/sightreel/SKILL.md`](skills/sightreel/SKILL.md).
+The skill tells Claude where to look first, when to zoom in and how far to trust each measurement.
+
+<details>
+<summary><b>With Codex, or another agent</b></summary>
+
+The guide is a plain [`SKILL.md`](skills/sightreel/SKILL.md), so any agent that can run a command and open a picture can follow
+it. Codex looks for skills in `~/.agents/skills`:
+
+```bash
+git clone https://github.com/blackybot20-svg/sightreel
+mkdir -p ~/.agents/skills && cp -r sightreel/skills/sightreel ~/.agents/skills/
+```
+
+Then type `$sightreel` and your question. All our tests ran with Claude, so nothing is known yet about how much it helps other
+models.
+
+</details>
 
 ## When another tool fits better
 
@@ -89,31 +116,27 @@ can run a command and open a picture can follow the same guide: [`skills/sightre
   text is an extra.
 - **The answer lies between the frames**: a glitch, a movement, a sound that comes late. That is what sightreel is for.
 
-## Reading a pen without seeing what it writes
-
-<p align="center">
-  <img src="docs/images/pen.gif" width="440" alt="Only the top of a pen shows. Two spots on it give away where the tip is, and a yellow line redraws the word weekly. Then the page is uncovered, and it says weekly.">
-</p>
-
-A pen is stiff, so two spots on its visible half tell where the tip must be. `pen` follows both in every frame, takes the
-camera's own movement out and redraws the tip's path. Claude then reads that drawing.
-
-Both sides got the same clip with the tip and the paper cropped out, the same question and three fresh Claude sessions:
-
-| | first guesses | right |
-|---|---|---|
-| **Claude with `sightreel pen`** | weekly, weekly, weekly | **3 of 3** |
-| Claude with all 115 frames and no other tool | control, dream, control | 0 of 3 |
-
-**This is one clip, and the command was worked out on it**, so it shows that the idea works, not how often. It needs a good
-length of the pen in view. [How to use it and where it fails](docs/pen.md).
-
-Try it yourself on [the clip with the tip hidden](examples/pen-puzzle.mp4), with sightreel, by eye or with any other model.
-The command for it is in [docs/pen.md](docs/pen.md#try-it).
-
 ## How it works
 
 A model that sees one picture at a time can still read time, if time is drawn as space.
+
+<p align="center">
+  <img src="docs/images/demo.gif" width="640" alt="A clip plays above. Below it, one column of every frame builds a timeline, with a curve of how much changes and a curve of loudness. Three marks appear: 1 wrong frame, sound gone 90 ms, 7 frames frozen.">
+</p>
+
+There are three faults in this 8 second clip. The 20 frames of [this sheet](docs/images/overview.png) show none of them. One
+command points at all three:
+
+```console
+$ sightreel check demo.mp4
+picture:
+  stall 5.467 stops dead for 7 frames (233 ms), then carries on smoothly
+            4.000  f120   cut
+     2.333 f70    [366] there and back: a patch is different for 1 frame only at x,y,w,h=480,73,168,98
+sound:
+     3.202 [40] sound cuts to nothing for 85 ms, was -20 dB around it
+     ...
+```
 
 <p align="center">
   <img src="docs/images/timeline.png" width="860" alt="Output of the timeline command: a column and a row of every frame side by side, a change curve, loudness and a spectrogram on one time axis.">
@@ -171,7 +194,8 @@ Three rules hold everywhere:
 | | `sync` | how many milliseconds the sound is early or late |
 | | `speech` | speech to text, or the times of words you already know |
 | **Judge** | `check` | leads on more than 20 kinds of fault in picture and sound, strongest first |
-| | `review` | movement in an animation, a game clip or a generated video: every action close up, jumps marked, and a list to judge by. It finds the moments, Claude judges them |
+| | `review` | "is anything wrong with it?" for an animation, a game clip, a generated video or an edit: the film action by action, sudden moments close up, leads, and a list to judge by. Claude judges |
+| | `things` | follows everything you name, shows each one over time in a row, and measures what stops dead, jumps, flips, shrinks or drifts apart. Tested on drawn clips |
 | | `ask` | a [second model's opinion](docs/second-reader.md), checked against the measurements. Off until you set it up |
 
 Every command takes `--start` and `--end`. `sightreel COMMAND --help` lists the rest.
@@ -183,22 +207,27 @@ Every command takes `--start` and `--end`. `sightreel COMMAND --help` lists the 
 </tr>
 </table>
 
-## Results
+## Reading a pen without seeing what it writes
 
-A script hid one fault in each of 48 short clips and left 15 alone. Claude sessions that knew neither the answers nor the
-kinds of fault looked for them, with and without sightreel. We compared twice, and the second time was the fairer one:
+<p align="center">
+  <img src="docs/images/pen.gif" width="440" alt="Only the top of a pen shows. Two spots on it give away where the tip is, and a yellow line redraws the word weekly. Then the page is uncovered, and it says weekly.">
+</p>
 
-| what Claude without sightreel had | with sightreel | without |
+A pen is stiff, so two spots on its visible half tell where the tip must be. `pen` follows both in every frame, takes the
+camera's own movement out and redraws the tip's path. Claude then reads that drawing.
+
+Both sides got the same clip with the tip and the paper cropped out, the same question and three fresh Claude sessions:
+
+| | first guesses | right |
 |---|---|---|
-| **the video itself and its own tools**, so it made its own frames with FFmpeg | **15 of 16** | **15 of 16** |
-| only 20 ready-made frames and a spectrogram | 41 of 48 | 24 of 48 |
+| **Claude with `sightreel pen`** | weekly, weekly, weekly | **3 of 3** |
+| Claude with all 115 frames and no other tool | control, dream, control | 0 of 3 |
 
-**So on planted faults a careful Claude that works on the video itself does as well.** The first comparison held it back. The
-16 are the third of the four rounds, and there neither side reported a fault in the 4 clean clips.
+**This is one clip, and the command was worked out on it**, so it shows that the idea works, not how often. It needs a good
+length of the pen in view. [How to use it and where it fails](docs/pen.md).
 
-This is a small test that we made ourselves, and the tool was improved between its rounds, so the later ones partly test
-what it had learned to look for. No other tool or model was scored.
-[The method, every round and how to run it on your own videos](docs/benchmark.md).
+Try it yourself on [the clip with the tip hidden](examples/pen-puzzle.mp4), with sightreel, by eye or with any other model.
+The command for it is in [docs/pen.md](docs/pen.md#try-it).
 
 ## What leaves your computer
 

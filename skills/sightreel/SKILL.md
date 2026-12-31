@@ -6,11 +6,11 @@ description: Read a video file properly - frames from any moment, zoom, every-fr
 
 You see still pictures and read text. You can't see motion or hear. This tool looks at every frame and the whole sound track and gives you pictures and numbers.
 
-`sightreel COMMAND FILE [--start S --end E] ...` prints facts and `IMAGE path (~tokens)`: open it with Read. Times are seconds or m:ss, boxes x,y,w,h in source pixels. The video is never changed. All commands and limits: [commands.md](commands.md).
+`sightreel COMMAND FILE [--start S --end E] ...` prints facts and `IMAGE path (~tokens)`: open that file as a picture (Read in Claude Code, `view_image` in Codex). Times are seconds or m:ss, boxes x,y,w,h in source pixels. The video is never changed. All commands and limits: [commands.md](commands.md).
 Not installed? Ask the user: `uv tool install 'sightreel[lab] @ git+https://github.com/blackybot20-svg/sightreel'`. It needs FFmpeg 5.1 or newer.
 
 ## 1. Look
-`overview FILE` always first: one picture with frames, cuts, stalls, sudden changes, camera, sound. Over 2 minutes: `index` ([long.md](long.md)). Sound only: `audio`. "The one I just saved": `latest` in place of FILE. A link to a page can't be read and don't look for a way round: ask the user to save it with the site's own button or record their screen, then use `latest`. When it says "screen recording", pass its box as `--crop`; dropped frames and player buttons are the recorder's.
+`overview FILE` first, except for "is anything wrong with it?" (`review`, below): one picture with frames, cuts, stalls, sudden changes, camera, sound. Over 2 minutes: `index` ([long.md](long.md)). Sound only: `audio`. "The one I just saved": `latest` in place of FILE. A link to a page can't be read and don't look for a way round: ask the user to save it with the site's own button or record their screen, then use `latest`. When it says "screen recording", pass its box as `--crop`; dropped frames and player buttons are the recorder's.
 
 ## 2. Is there a ready solver? Then don't write your own
 Each of these saves you a long script. They print how well they fit. When that is good and one look at the picture agrees, you are done: don't solve it again another way.
@@ -41,8 +41,8 @@ Put `lab` lines in a file and run it with `sightreel run ask.py`, together with 
 | what is heard, when, how often | `audio --close --among "door,clapping"` ([sound.md](sound.md)) |
 | how high, how full, how fast, from sound | `hear` ([measure.md](measure.md)) |
 | lamps, light on a wall | `light`, `match` ([light.md](light.md)) |
-| whether something is broken in the clip | [faults.md](faults.md) |
-| **an animation, game clip or generated video: "is it good?", "anything wrong?"** | `review`, then [movement.md](movement.md). `check` only finds technical faults |
+| **"is it good?", "anything wrong?"**: an animation, a game clip, a generated video, an edit | `review` at once, no `overview` before it: [movement.md](movement.md) |
+| only technical faults: lost frames, clicks, dropouts, sound offset | `check`, `sync`: [faults.md](faults.md) |
 
 ## Rules
 - A short event is in the text even when no frame shows it. Zoom in time first, then in space. Don't guess motion from two stills.

@@ -540,7 +540,21 @@ def stalls(v, B, g, ev=(), every=1.0):
                 )
         else:
             k += 1
-    return r
+    # or nearly everything stops at once, while a clock, a cloud or some dust goes on, and then jumps to where it should be
+    longest, k = max(3, round(0.7 / v.dt)), 1
+    while k < v.n - 2:
+        usual = act(amt, k - n7, k)
+        s = k
+        while usual > 60 and k < v.n and k - s <= longest and amt[k] < 0.15 * usual and not q[k]:
+            k += 1
+        if 3 * every <= k - s <= longest and k < v.n:
+            after = act(amt, k + 1, k + n7)
+            cut = any(x["kind"] in ("cut", "flash") and abs(x["i"] - k) < 2 for x in ev)
+            jump = float(amt[k]) / (max(usual, after) + 1)
+            if not cut and after > 0.3 * usual and jump > 1.5 and amt[s - 1] > 0.6 * usual:
+                r.append((s - 1, k - 1, max(2.0, jump), 1.0))
+        k = max(k, s + 1)
+    return sorted(r)
 
 
 def stall_text(v, f):

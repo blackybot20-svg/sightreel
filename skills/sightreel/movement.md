@@ -1,25 +1,22 @@
-# Does it move right? Animations, game clips, generated video
+# "Is anything wrong with it?" Animations, game clips, generated video, edits
 
-Viewers see a bad throw at once and can't say why. Single frames look fine, so go through the pictures in order.
+People see a bad throw, a missing shadow or a hat that jumps at once and can't say why. Single pictures look fine, so compare picture with picture.
 
-1. `review FILE`. About 24,000 tokens for up to half a minute (`--start --end` for a part, `--budget` for more). One film at a time, and write your findings down before you open the next. Read **all** sheets, left to right:
-   - **story**: zoomed to where things happen, at least 6 pictures a second, every frame in fast actions. Slow mistakes are only here: a sliding foot, a gap under the feet, a knee that bends back, a rider that stays still in a rocking boat.
-   - **close-ups**: one row for each moment in which something starts, stops, turns or parts suddenly.
-   - with `--paths` also **paths**: one dot a frame, blue first and red last, camera taken out. The spacing is the speed: for flights, throws, bounces.
-2. Write down every person, creature and thing, then go through the lines that `review` prints for **each** of them. Most missed mistakes sit in things nobody looked at: the belt under the box, the shadow, the second hand, the back wheel, the waiting figure. Compare twins with each other, and the first second with the last.
-3. A red ring is a measured jump: compare with the picture before. Most are meant (a blink, an explosion). Is this one?
-4. Small and slow things don't show on any overview. Always make these close looks, doubt or not, one sheet each, the thing filling the picture: `lab.sheet("film.mp4", (t0, t1, 1/12), (x, y, w, h), "feet.png", cols=6, width=240)`
-   - the **feet** and the floor under them, for one or two steps of everyone who travels. The box stays put in the picture: pick a mark on the *floor* and read both off. (The far background moves at another rate than the floor.)
-   - every **wheel, gear, belt, screw, rope** while it runs: which way does it turn, which way does the thing go? `follow=[(t, x, y), ...]` keeps a moving wheel in the middle.
-   - every **hold**: the hand or hook and the thing, at pick-up, half way and put-down. **Knees and elbows** in every deep bend.
-   - each **shadow** when its owner turns round, stops or leaves the ground; each **long stiff part** at two far apart moments, with its length read off.
-   Then check every doubt the same way at each frame. A doubt that the close look doesn't confirm is dropped, not reported "maybe".
-5. Style is not a fault: a held pose, squash and stretch, smears, a short hang in the air, steps on every second frame, simple mitten hands, a loop. A fault breaks the film's **own** rules: the same thing moves right elsewhere in the film, or no style explains it.
-6. Report worst first: time from and to, what is wrong, what would fix it ("keep the pan in the hand until 18.88, let it start from there"). Say what is measured and what is your judgement, and name what you didn't look at.
+1. `review FILE`, nothing else first (about 1,000 tokens a second of film, `--start --end` for a part). It prints technical leads, then whole pictures, the film action by action, and sudden moments frame by frame. Open **all** sheets in one step. Several films: finish one, write its findings down, then the next.
+2. List everything in it, then follow **all** of it in one call. Read the boxes off the large pictures (rulers in source pixels), at a time when the thing is whole and in the open:
+   `sightreel things FILE "red car@2.0=440,455,150,100" "left wheel@2.0=..." "lamp@7.8=..." "its shadow@..."`
+   Every thing gets a row: itself at even times. Slow and side mistakes show there: it shrinks, faces the wrong way, walks with arm and leg in step, has no shadow, a wheel that stands, blades that close up. The text measures what you can't see: stops dead, jumps, reverses, a fall that doesn't speed up, partners that drift apart. Name the side things too; most missed mistakes sit in what nobody looked at. Cheap: 150 tokens a thing.
+   Then put the questions that `review` prints to each.
+3. One script with close looks at every doubt, opened together:
+   `lab.sheet("film.mp4", (t0, t1, 1/24), (x, y, w, h), "hand.png", cols=6, width=240)`; `follow=[(t, x, y), ...]` keeps a moving thing in the middle; a list of boxes compares twins row by row.
+   Doubt or not: feet and the floor under them for a step or two (read both off against a mark on the *floor*), a hold at pick-up, half way and put-down.
+4. A doubt that the close look doesn't confirm is dropped, not reported "maybe". Two rounds are enough.
+5. Style is not a fault: a held pose, squash and stretch, smears, a short hang in the air, steps on every second frame, simple mitten hands, a loop. A fault breaks the film's **own** rules: the same thing is right elsewhere in the film, or no style explains it. A red ring is a measured jump, most are meant (a blink, an explosion).
+6. Report worst first: time from and to, what is wrong, what would fix it ("keep the cup in the hand until 4.20, let it start from there"). Say what is measured and what is your judgement, and name what you didn't look at. For sound: `sync` and one `audio` picture; more on technical leads in [faults.md](faults.md).
 
 ## How real bodies and things move (measured on recordings of people)
 
-For the "speed", "steps" and "pose" lines. A cartoon may push these to about double; the order and the shape of the curve still hold.
+For the "body" and "speed" questions. A cartoon may push these to about double; the order and the shape of the curve still hold.
 
 | | typical | usual range |
 |---|---|---|
