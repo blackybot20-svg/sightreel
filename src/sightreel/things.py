@@ -3,7 +3,7 @@
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .sheets import tokens
+from .sheets import tokens, write
 from .util import font
 
 try:
@@ -440,7 +440,7 @@ def strips(v, i0, Ts, path, cols=12):
             d.text((2, 0), s, fill=(255, 235, 120), font=f)
             im.paste(t, (c * (px + 3), y))
         y += h + 3
-    im.save(path)
+    write(im, path)
     return path, tokens(*im.size)
 
 

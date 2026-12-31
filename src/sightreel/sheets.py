@@ -76,9 +76,16 @@ def places(ids, c, tw, th, crop, src):
     ]
 
 
+def write(im, path):
+    """a picture as PNG. the light setting takes a third of the time for 7 % more bytes, the pixels are the same"""
+    im.save(path, compress_level=3)
+    if os.path.getsize(path) > 3_500_000:  # too big a file may get shrunk on its way to the model
+        im.save(path)
+
+
 def save(im, d, name, tiles=None):
     p = os.path.join(d, name)
-    im.save(p)
+    write(im, p)
     if tiles:
         with open(p + ".json", "w") as f:
             json.dump(dict(size=im.size, tiles=tiles), f)

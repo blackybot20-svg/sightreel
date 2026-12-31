@@ -10,7 +10,7 @@ import warnings
 
 from . import __version__
 from .commands.drive import cmd_drive
-from .commands.hidden import cmd_layers, cmd_order
+from .commands.hidden import cmd_layers, cmd_order, cmd_reveal
 from .commands.judge import cmd_ask, cmd_check, cmd_doctor
 from .commands.lab import cmd_all, cmd_blocks, cmd_run
 from .commands.latest import cmd_latest
@@ -214,6 +214,13 @@ def main():
         help="degrees clockwise, or auto to level the line. with --pen: turned that much further",
     )
     q.add_argument("--cuts", help="times that split the path into rows: 1.2,2.0")
+    q = add(
+        "reveal",
+        cmd_reveal,
+        "a word or shape in moving noise: no single picture holds it, only what moves another way than the rest",
+        crop=True,
+    )
+    q.add_argument("--seconds", type=float, default=1.5, help="how much of the film to use")
     q = add("layers", cmd_layers, "count thin layers seen edge on; read how two packets are woven together")
     q.add_argument("--at", help="a moment when the stack lies still")
     q.add_argument(
@@ -249,6 +256,11 @@ def main():
         "--budget", type=int, help="tokens for all sheets together (else: by length, 26000 at most)"
     )
     q.add_argument("--top", type=int, default=5, help="technical leads to list")
+    q.add_argument(
+        "--since",
+        metavar="OLD",
+        help="the version you have reviewed already: shows only what is different now, which costs far fewer tokens",
+    )
     q.add_argument(
         "--paths", action="store_true", help="also draw where the parts of everything that moves went"
     )

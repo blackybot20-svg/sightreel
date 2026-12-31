@@ -11,6 +11,7 @@ from ..changes import camera_verdict, components, events, repeats, scan, settled
 from ..motion import gray
 from ..screen import recording
 from ..sheets import from_picture, layout, looks_same, places, save, sheet
+from ..util import beside as in_parallel
 from ..util import clock, die, font, parse_time
 from ..video import parse_crop
 from .common import (
@@ -41,9 +42,10 @@ def cmd_overview(v, a):
         print("a long video: `index` shows more of it and is quicker. this compares every frame, wait for it")
     s, e = time_range(v, a)
     d = v.outdir(a.out)
+    listen = in_parallel(lambda: sound(v, s, e))
     B, T = scan(v)
     ev, g = events(v, B, T)
-    S = sound(v, s, e)
+    S = listen.result()
     cuts = [x for x in ev if x["kind"] == "cut" and s <= v.pts[x["i"]] < e]
     i0, i1 = v.at(s), v.at(e - 1e-3)
     # one frame per shot first, then even filling of the longest gaps

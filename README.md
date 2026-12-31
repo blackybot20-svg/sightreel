@@ -188,13 +188,14 @@ Three rules hold everywhere:
 | | `order`, `layers` | where a card, cup or tile ends up after a shuffle. Tested on drawn clips only |
 | | `match`, `light` | which video lights a wall (tested on simulated clips only), where a clip comes from in a longer one, when lamps blink |
 | | `pen` | what a hidden pen tip wrote, from the part of the pen that shows |
+| | `reveal` | a word or shape in moving noise that no single picture holds. Tested on home-made clips only |
 | | `turns`, `count` | how often a wheel turns and which way, how often a lamp blinks |
 | **Listen** | `audio` | every sound with its times and likely names, counts and rhythm of hits, spectrogram, silences, voice pitch, tempo |
 | | `hear` | what a sound measures: drop height, how full a glass is, engine speed, speed of a passing car, echo. Mostly tested on made-up sounds |
 | | `sync` | how many milliseconds the sound is early or late |
 | | `speech` | speech to text, or the times of words you already know |
 | **Judge** | `check` | leads on more than 20 kinds of fault in picture and sound, strongest first |
-| | `review` | "is anything wrong with it?" for an animation, a game clip, a generated video or an edit: the film action by action, sudden moments close up, leads, and a list to judge by. Claude judges |
+| | `review` | "is anything wrong with it?" for an animation, a game clip, a generated video or an edit: the film action by action, sudden moments close up, leads, and a list to judge by. Claude judges. `--since OLD` shows only what changed after a fix |
 | | `things` | follows everything you name, shows each one over time in a row, and measures what stops dead, jumps, flips, shrinks or drifts apart. Tested on drawn clips |
 | | `ask` | a [second model's opinion](docs/second-reader.md), checked against the measurements. Off until you set it up |
 

@@ -3,6 +3,7 @@
 People see a bad throw, a missing shadow or a hat that jumps at once and can't say why. Single pictures look fine, so compare picture with picture.
 
 1. `review FILE`, nothing else first (about 1,000 tokens a second of film, `--start --end` for a part). It prints technical leads, then whole pictures, the film action by action, and sudden moments frame by frame. Open **all** sheets in one step. Several films: finish one, write its findings down, then the next.
+   Looking again after a fix: `review NEW --since OLD` shows only the stretches that changed. Don't pay for the whole film twice.
 2. List everything in it, then follow **all** of it in one call. Read the boxes off the large pictures (rulers in source pixels), at a time when the thing is whole and in the open:
    `sightreel things FILE "red car@2.0=440,455,150,100" "left wheel@2.0=..." "lamp@7.8=..." "its shadow@..."`
    Every thing gets a row: itself at even times. Slow and side mistakes show there: it shrinks, faces the wrong way, walks with arm and leg in step, has no shadow, a wheel that stands, blades that close up. The text measures what you can't see: stops dead, jumps, reverses, a fall that doesn't speed up, partners that drift apart. Name the side things too; most missed mistakes sit in what nobody looked at. Cheap: 150 tokens a thing.

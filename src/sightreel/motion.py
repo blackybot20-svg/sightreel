@@ -20,10 +20,11 @@ def flow(a, b, blk=16, R=14):
     best = np.full((gh, gw), 1e9, np.float32)
     vec = np.zeros((gh, gw, 2), np.float32)
     tot = np.zeros((gh, gw), np.float32)
-    zero = None
+    zero, D = None, np.empty_like(A)
     for dy in range(-R, R + 1):
         for dx in range(-R, R + 1):
-            s = np.abs(A - P[R + dy : R + dy + h, R + dx : R + dx + w]).reshape(gh, blk, gw, blk).mean((1, 3))
+            np.abs(np.subtract(A, P[R + dy : R + dy + h, R + dx : R + dx + w], out=D), out=D)
+            s = D.reshape(gh, blk, gw, blk).mean((1, 3))
             tot += s
             if dx == dy == 0:
                 zero = s

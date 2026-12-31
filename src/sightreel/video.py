@@ -5,11 +5,14 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
 from .util import die, run
+
+READERS = threading.BoundedSemaphore(max(2, min(6, os.cpu_count() or 2)))  # so many ffmpegs at once
 
 
 class Video:
@@ -109,11 +112,15 @@ class Video:
         )
         return ",".join(f)
 
-    def stream(self, i0, i1, w, h, crop=None, step=1, deep=False):
-        """yield (index, rgb array) for source frames i0..i1-1, every one or every step-th. deep: 16 bits a colour"""
+    def stream(self, i0, i1, w, h, crop=None, step=1, deep=False, only=None):
+        """yield (index, rgb array) for source frames i0..i1-1, every one or every step-th. deep: 16 bits a colour.
+        only: just these frames, sorted, i0 the first of them. the others are decoded but never scaled or sent"""
         cmd = ["ffmpeg", "-v", "error", "-nostdin"]
         vf = self._vf(w, h, crop)
-        if step > 1:
+        ids = only or range(i0, i1, step)
+        if only:
+            vf = "select=" + "+".join(f"eq(n\\,{i - i0})" for i in only) + "," + vf
+        elif step > 1:
             vf = f"select=not(mod(n\\,{step}))," + vf
         if i0 > 0 and self.badseek:  # these containers can't jump exactly, so count frames from the start
             vf = f"trim=start_frame={i0}," + vf
@@ -129,7 +136,7 @@ class Video:
             "-fps_mode",
             "passthrough",
             "-frames:v",
-            str(-(-(i1 - i0) // step)),
+            str(len(ids)),
             "-f",
             "rawvideo",
             "-pix_fmt",
@@ -138,17 +145,17 @@ class Video:
         ]
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         kind = np.dtype("<u2") if deep else np.dtype(np.uint8)
-        nb, i = w * h * 3 * kind.itemsize, i0
-        while i < i1:
+        nb, got = w * h * 3 * kind.itemsize, False
+        for i in ids:
             b = p.stdout.read(nb)
             if len(b) < nb:
                 break
+            got = True
             yield i, np.frombuffer(b, kind).reshape(h, w, 3)
-            i += step
         p.stdout.close()
         err = p.stderr.read().decode(errors="replace")
         p.wait()
-        if i == i0:
+        if not got:
             die("ffmpeg gave no frames: " + err[-300:])
 
     def grab(self, idxs, w, h, crop=None):
@@ -166,8 +173,11 @@ class Video:
         runs.append(cur)
 
         def one(r):
-            want = set(r)
-            return {i: a.copy() for i, a in self.stream(r[0], r[-1] + 1, w, h, crop) if i in want}
+            with READERS:
+                if len(r) > 100:  # a long list makes a slow filter
+                    want = set(r)
+                    return {i: a.copy() for i, a in self.stream(r[0], r[-1] + 1, w, h, crop) if i in want}
+                return {i: a.copy() for i, a in self.stream(r[0], r[-1] + 1, w, h, crop, only=r)}
 
         with ThreadPoolExecutor(4) as ex:
             for d in ex.map(one, runs):

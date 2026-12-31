@@ -15,7 +15,7 @@ from ..motion import camera, describe, flow, gray, ncc
 from ..pen import Spot, follow, level, smooth, soft, steady, turned
 from ..pen import curve as rounded
 from ..sheets import MAXPX, from_picture, layout, places, save, sheet
-from ..util import clock, compass, die, font, parse_time, turbo
+from ..util import clock, compass, die, font, parse_time, side_by_side, turbo
 from ..video import parse_crop
 from .common import curve, report_image, scan_size, sound, time_range
 
@@ -44,10 +44,12 @@ def cmd_motion(v, a):
             f"only {len(starts)} looks, {v.pts[starts[1]] - v.pts[starts[0]]:.1f} s apart: what happens between them is not here. shorten the range or raise --rows"
         )
     rows = []
-    for i in starts:
-        ga, gb = gray(fr[i]), gray(fr[i + step])
-        vec, ok, far, _ = flow(ga, gb)
-        M, share, res = camera(vec, ok)
+
+    def look(i):
+        vec, ok, far, _ = flow(gray(fr[i]), gray(fr[i + step]))
+        return i, vec, ok, far, *camera(vec, ok)
+
+    for i, vec, ok, far, M, share, res in side_by_side(look, ((i,) for i in starts)):
         tt = v.pts[i + step] - v.pts[i]
         if share < 0.3:
             M = np.array([[1, 0, 0], [0, 1, 0.0]])

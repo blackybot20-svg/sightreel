@@ -38,6 +38,7 @@ Put `lab` lines in a file and run it with `sightreel run ask.py`, together with 
 | something fast or short | `read --start 5.2 --end 5.8 --fps 30`, `timeline`, `changes`; repeats: `count`, `turns` |
 | where things are over the whole clip, also hidden ones | `follow` ([boxes.md](boxes.md)) |
 | look-alikes that swap places (cups, cards) | `lab.sheet` at 10 to 15 a second, name every swap; [order.md](order.md) for cards |
+| a word or shape in moving noise, nothing in any single frame | `reveal` |
 | what is heard, when, how often | `audio --close --among "door,clapping"` ([sound.md](sound.md)) |
 | how high, how full, how fast, from sound | `hear` ([measure.md](measure.md)) |
 | lamps, light on a wall | `light`, `match` ([light.md](light.md)) |

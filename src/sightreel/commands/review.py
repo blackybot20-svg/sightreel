@@ -1,6 +1,7 @@
 """review: is anything wrong in it? the whole film action by action, technical leads, and what to ask of everything in it."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 from ..util import clock, die
 from .common import sound, time_range
@@ -27,16 +28,61 @@ def cmd_things(v, a):
 
 
 def cmd_review(v, a):
-    from ..review import CHECK, review
+    from ..review import measure
 
     s, e = time_range(v, a)
-    leads(v, a)
-    S = sound(v)
+    if a.since:
+        return again(v, a, s, e)
+    with ThreadPoolExecutor(1) as ex:  # the slow measuring runs beside the leads
+        found = ex.submit(measure, v, s, e)
+        leads(v, a)
+        S = sound(v)
+        found = found.result()
     hits = [o for o in S.onsets if s <= o["t"] < e and not o["speech"]] if S else []
     if hits:
         loud = sorted(sorted(hits, key=lambda o: -o["s"])[:40], key=lambda o: o["t"])
         print("sounds start at: " + ", ".join(clock(o["t"]) for o in loud))
-    sheets, near, moments, ways, shown, n, far = review(v, s, e, v.outdir(a.out), a.budget, a.paths)
+    show(v, s, e, v.outdir(a.out), a, found)
+    closing(a)
+
+
+def again(v, a, s, e):
+    """only what changed since the version that was reviewed before"""
+    from ..latest import resolve
+    from ..since import changed
+    from ..video import Video
+
+    spans, same, why = changed(Video(resolve(a.since)), v)
+    spans = [(max(s, p), min(e, q)) for p, q in spans if min(e, q) - max(s, p) > 2 * v.dt]
+    leads(v, a)
+    if why:
+        print(why)
+    if not spans:
+        return print(
+            f"no picture between {clock(s)} and {clock(e)} differs from {os.path.basename(a.since)}. sound: run sync or audio"
+        )
+    if not why:
+        print(
+            "different from the old version: "
+            + ", ".join(f"{clock(p)}-{clock(q)}" for p, q in spans)
+            + f". the other {same:.1f} s have the same pictures as before, so what you found and cleared there still holds"
+        )
+    for k, (p, q) in enumerate(spans):
+        d = os.path.join(v.outdir(a.out), f"part-{k + 1}") if len(spans) > 1 else v.outdir(a.out)
+        os.makedirs(d, exist_ok=True)
+        if not why:
+            print(f"--- {clock(p)} to {clock(q)}, with a little of what surrounds it")
+        show(v, p, q, d, a)
+    print(
+        "is each mistake gone, did the change bring a new one, and does it join what comes before and after it?"
+    )
+    closing(a)
+
+
+def show(v, s, e, out, a, found=None):
+    from ..review import review
+
+    sheets, near, moments, ways, shown, n, far = review(v, s, e, out, a.budget, a.paths, found)
     if far:
         print(
             f"IMAGE {far[0]}  (~{far[1]} tokens)  whole pictures, large, at "
@@ -65,6 +111,11 @@ def cmd_review(v, a):
         )
     for p, cost, t0, t1 in ways:
         print(f"IMAGE {p}  (~{cost} tokens)  {t0:.2f} to {t1:.2f} s")
+
+
+def closing(a):
+    from ..review import CHECK
+
     if not a.paths:
         print(
             "--paths adds a drawing of where everything went, one dot a frame: for a flight, a throw, a bounce"
